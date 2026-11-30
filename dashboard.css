@@ -68,14 +68,6 @@ button:disabled{
 [hidden]{
   display:none!important
 }
-.watermark{
-  text-align:center;
-  font-size:10px;
-  letter-spacing:.16em;
-  padding:7px;
-  background:var(--ink);
-  color:var(--inverse)
-}
 .topbar{
   padding:20px 32px;
   border-bottom:1px solid var(--line);
@@ -604,15 +596,33 @@ tfoot td{
   line-height:1.85
 }
 footer{
-  padding:18px 32px;
+  padding:24px 32px;
   background:var(--card);
   border-top:1px solid var(--line);
   display:flex;
   justify-content:space-between;
   gap:16px;
-  font-size:9px;
+  align-items:center;
+  font-size:10px;
   color:var(--muted);
-  letter-spacing:.06em
+  letter-spacing:.02em
+}
+.footer-brand,.footer-context{
+  display:grid;
+  gap:4px
+}
+.footer-brand strong{
+  font-size:11px;
+  color:var(--text);
+  font-weight:600
+}
+.footer-context{
+  text-align:right;
+  max-width:48%;
+  overflow-wrap:anywhere
+}
+.table-wrap{
+  -webkit-overflow-scrolling:touch
 }
 dialog{
   border:1px solid var(--line);
@@ -682,12 +692,16 @@ dialog .primary{
     font-size:16px
   }
   .actions{
-    margin-left:auto;
-    gap:5px
+    margin-left:0;
+    gap:7px;
+    width:100%;
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr))
   }
   .actions button{
-    padding:7px 8px;
-    font-size:10px
+    padding:10px 8px;
+    font-size:11px;
+    min-height:44px
   }
   .workspace{
     display:block
@@ -709,7 +723,9 @@ dialog .primary{
   nav button{
     white-space:nowrap;
     padding:9px 11px;
-    font-size:11px
+    font-size:11px;
+    min-height:48px;
+    flex-shrink:0
   }
   nav button small{
     font-size:9px
@@ -763,11 +779,37 @@ dialog .primary{
   }
   footer{
     padding:16px;
-    display:block
+    display:grid;
+    gap:16px
   }
-  footer span{
-    display:block;
-    margin-bottom:5px
+  .footer-context{
+    text-align:left;
+    max-width:100%
+  }
+  .filters select,.filters button,.toolbar button,.toolbar select,.crumbs button{
+    min-height:44px
+  }
+  .field-table{
+    min-width:680px
+  }
+  .table-wrap th:first-child,.table-wrap td:first-child{
+    position:sticky;
+    left:0;
+    background:var(--card);
+    z-index:1;
+    box-shadow:1px 0 var(--line);
+    white-space:normal;
+    min-width:110px;
+    max-width:180px
+  }
+  .table-link{
+    min-height:44px
+  }
+  .close{
+    width:44px;
+    height:44px;
+    top:6px;
+    right:6px
   }
 }
 @media print{
@@ -821,7 +863,7 @@ dialog .primary{
   .chart{
     overflow:visible
   }
-  .watermark,footer{
+  footer{
     background:#fff;
     color:#555
   }

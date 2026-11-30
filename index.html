@@ -11,7 +11,6 @@
   <script src="dashboard.js" defer></script>
 </head>
 <body>
-  <div class="watermark">{ ARRIYADH - PMO RPD }</div>
   <header class="topbar">
     <a class="brand" href="./"><span class="brand-mark">RPD</span><span>PMO RPD <small>PAM JAYA · DKI JAKARTA</small></span></a>
     <div class="actions"><button id="theme" aria-label="Ubah mode terang atau malam">Mode malam</button><button id="print">Cetak / PDF</button><button id="login-open" class="primary">Masuk</button><button id="logout" hidden>Keluar</button></div>
@@ -25,6 +24,9 @@
       <div id="content"></div>
     </main>
   </div>
-  <footer><span>{ ARRIYADH - PMO RPD }</span><span id="footer-source">PMO RPD · PAM JAYA</span></footer>
+  <footer>
+    <div class="footer-brand"><strong>Arriyadh · Project Management Office</strong><span>Reconnection &amp; Permanent Disconnection</span></div>
+    <div class="footer-context"><span>PAM JAYA · DKI Jakarta</span><span id="footer-source"></span></div>
+  </footer>
   <dialog id="login-dialog"><form id="login-form"><button class="close" type="button" id="login-close" aria-label="Tutup dialog login">×</button><p class="eyebrow">AKSES DETAIL</p><h2>Masuk ke dashboard</h2><p class="subtitle">Gunakan akun dashboard yang sudah terdaftar.</p><label>Akun<input id="account" autocomplete="username" required></label><label>Kata sandi<input id="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-submit">Masuk</button><p id="login-status" class="subtitle" role="status" aria-live="polite"></p><p class="security-note">Data detail dibuka melalui dekripsi di perangkat ini. Pemegang akun dapat mengakses detail dataset yang dibuka.</p></form></dialog>
 </body></html>
