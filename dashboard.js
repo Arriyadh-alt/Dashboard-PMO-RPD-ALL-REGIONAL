@@ -78,8 +78,29 @@ function overview() {
   const text = '<div class="analysis-callout"><p><strong>Sisa calon tindak lanjut: ' + fmt(total.remaining) + ' PAM ID.</strong> Baseline ' + fmt(total.potential) + ' − Berminat dalam baseline ' + fmt(total.matched) + ' − dikeluarkan sementara ' + fmt(total.excluded) + '. Tidak Berminat dan RNO tetap termasuk calon tindak lanjut. Angka ini bukan jumlah kelayakan teknis yang sudah terverifikasi.' + stockNote + '</p></div>';
   const flow = panel("Tahapan pemberkasan", "Assign FA, Outstanding, Terpasang, dan Cancel merupakan bagian dari Berminat.", barRows([["Berminat", total.interested], ["Assign FA", total.assign], ["Outstanding", total.outstanding], ["Terpasang", total.installed], ["Cancel", total.cancel]], Math.max(1, total.interested)) + '<p class="note">Outstanding menunjukkan berkas Berminat yang belum Assign FA. Setelah kendalanya selesai, berkas masuk Assign FA untuk dijadwalkan.</p>');
   const stock = panel("Layering potensi berdasarkan PAM ID unik", "Master 212 ribu → FINAL FLAG Update Arriyadh → hasil dan tahapan terbaru. Angka mengikuti regional; seluruh periode.", barRows([["Baseline POTENSI", total.potential], ["Belum ada hasil pasti", total.verify], ["Tidak berminat / RNO", total.remaining - total.verify], ["Berminat dalam baseline", total.matched], ["Dikeluarkan sementara", total.excluded]]) + '<p class="note">Seluruh DKI: 79.713 belum ada hasil pasti + 22.367 Tidak Berminat + 186 RNO = 102.266 sisa calon tindak lanjut. Sebanyak 45 bangunan digabung dikarantina untuk verifikasi dan 15 gusuran/relokasi dikeluarkan. Total Berminat seluruh canvassing 20.979; yang beririsan dengan baseline 104.365 adalah 2.039. Cancel tetap bagian Berminat dan belum otomatis dikembalikan ke potensi.</p>');
-  return kpis(total) + text + '<div class="split">' + trend() + flow + "</div>" + regionalTable() + stock;
+  return kpis(total) + atlas() + potentialBridge() + text + '<div class="split">' + trend() + flow + "</div>" + regionalTable() + stock;
 }
+function atlas() {
+  const ranked = [...summary.regions].sort((a,b) => b.remaining-a.remaining);
+  const max = Math.max(1,...ranked.map(r=>r.remaining));
+  const positions = {Barat:[170,140],Pusat:[298,170],Utara:[370,75],Timur:[435,260],Selatan:[280,325]};
+  const polygons = ATLAS_GEOMETRY.map(shape => {
+    const row = summary.regions.find(r=>r.name===shape.name);
+    const shade = Math.round(225-180*row.remaining/max);
+    const active = !state.region || state.region===shape.name;
+    return '<g class="map-region" role="button" tabindex="0" data-map-region="'+esc(shape.name)+'" aria-label="Regional '+esc(shape.name)+', '+fmt(row.remaining)+' sisa calon potensi" aria-pressed="'+(state.region===shape.name)+'"><title>Regional '+esc(shape.name)+' · '+fmt(row.remaining)+' sisa calon potensi</title><path d="'+shape.path+'" fill="rgb('+shade+','+shade+','+shade+')" opacity="'+(active?1:0.3)+'" fill-rule="evenodd"/></g>';
+  }).join('');
+  const labels = ATLAS_GEOMETRY.map(shape=>{const r=summary.regions.find(r=>r.name===shape.name);const [x,y]=shape.label;return '<g class="map-label" transform="translate('+x+','+y+')"><rect x="-47" y="-18" width="94" height="43" rx="8"/><text text-anchor="middle"><tspan x="0" y="-1">'+esc(shape.name)+'</tspan><tspan x="0" y="16" class="map-count">'+fmt(r.remaining)+'</tspan></text></g>';}).join('');
+  const map = '<div class="atlas-map"><svg viewBox="0 0 500 480" role="group" aria-label="Peta lima kota Jakarta. Klik atau tekan Enter pada wilayah untuk memfilter.">'+polygons+labels+'</svg></div><div class="map-legend"><span>Sisa calon potensi</span><i></i><span>Lebih sedikit → lebih banyak</span></div><p class="note">Batas kota: <a href="https://kspservices.big.go.id/satupeta/rest/services/RBI/Administrasi_AR_KabKota_50K/MapServer/0" target="_blank" rel="noopener">Badan Informasi Geospasial</a>. Peta menunjukkan lima kota daratan; bukan batas operasional area bisnis. Angka mengikuti pengelompokan regional pada sumber data.</p>';
+  const ranking = '<div class="atlas-ranking">'+ranked.map((r,i)=>'<button class="rank-row '+(state.region===r.name?'selected':'')+'" data-region="'+esc(r.name)+'"><span class="rank-number">'+(i+1)+'</span><span class="rank-name">'+esc(r.name)+'<span class="rank-track"><i style="width:'+100*r.remaining/max+'%"></i></span></span><strong>'+fmt(r.remaining)+'</strong></button>').join('')+'</div><p class="note">Klik wilayah untuk menghubungkan peta, angka utama, dan grafik. Sisa potensi memakai seluruh periode.</p>';
+  return '<div class="atlas-grid">'+panel('Atlas Potensi Jakarta','Pilih wilayah untuk melihat cakupan regional.',map)+panel('Sisa Potensi per Regional','PAM ID unik · calon tindak lanjut',ranking)+'</div>';
+}
+function potentialBridge() {
+ const total=metrics();
+ return panel('Alur Potensi','Pencocokan PAM ID unik; seluruh periode. Berminat cocok adalah irisan dengan Potensi Terupdate.', '<div class="potential-bridge">'+[['Potensi Awal',total.master],['Potensi Terupdate',total.potential-total.excluded],['Berminat cocok',total.matched],['Sisa Potensi',total.remaining]].map(([label,value])=>'<article><span>'+label+'</span><strong>'+fmt(value)+'</strong></article>').join('')+'</div><p class="note">Potensi Terupdate − Berminat cocok = Sisa Potensi. Tidak Berminat dan RNO masih termasuk calon tindak lanjut; kelayakan teknis belum seluruhnya terverifikasi.</p>');
+}
+document.addEventListener('click', event=>{const region=event.target.closest('[data-map-region]');if(region){state.region=state.region===region.dataset.mapRegion?'':region.dataset.mapRegion;$('#region').value=state.region;state.path=[];resetDerived();render();}});
+document.addEventListener('keydown',event=>{const region=event.target.closest('[data-map-region]');if(region&&['Enter',' '].includes(event.key)){event.preventDefault();region.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 function weekOf(date) {
   if (!date) return "";
   const value = new Date(date + "T00:00:00Z");
@@ -218,13 +239,13 @@ function method() {
 function render() {
   if (!summary) return;
   document.querySelectorAll("nav button").forEach((button) => button.classList.toggle("active", button.dataset.view === state.view));
-  const titles = { overview: "Ringkasan kinerja", potential: "Potensi wilayah", team: "Kinerja surveyor", outstanding: "Outstanding", lookup: "Cek PAM ID", method: "Sumber & perhitungan" };
+  const titles = { overview: "Kinerja RPD Jakarta", atlas: "Atlas Jakarta", potential: "Potensi wilayah", team: "Kinerja surveyor", outstanding: "Outstanding", lookup: "Cek PAM ID", method: "Sumber & perhitungan" };
   $("#page-title").textContent = titles[state.view];
   $("#page-subtitle").textContent = "Monitoring produktivitas pemberkasan dan surveyor · seluruh regional Jakarta";
   $("#scope-tag").textContent = (state.region ? "Regional " + state.region : "Seluruh DKI Jakarta") + (state.period ? " · " + state.period : "");
   $("#feedback").textContent = "Survei sampai " + summary.surveyThrough + " · " + (state.period ? "Tahapan pada kohor survei " + state.period + ". Potensi memakai seluruh periode." : "Seluruh periode survei. Tahapan mengikuti tarikan terbaru.") + (state.week ? " Detail kinerja difilter ke minggu " + state.week + "." : "");
   const locked = ["potential", "team", "outstanding", "lookup"].includes(state.view) && !state.payload;
-  $("#content").innerHTML = locked ? '<section class="panel lock-panel"><p class="eyebrow">AKSES DETAIL</p><h2>Masuk untuk melihat rincian</h2><p class="subtitle">Akun dashboard membuka rincian potensi wilayah, surveyor, dan pengecekan PAM ID.</p><button class="primary" data-login>Masuk ke dashboard</button></section>' : ({ overview, potential, team, outstanding, lookup, method }[state.view])();
+  $("#content").innerHTML = locked ? '<section class="panel lock-panel"><p class="eyebrow">AKSES DETAIL</p><h2>Masuk untuk melihat rincian</h2><p class="subtitle">Akun dashboard membuka rincian potensi wilayah, surveyor, dan pengecekan PAM ID.</p><button class="primary" data-login>Masuk ke dashboard</button></section>' : ({ overview, atlas: () => kpis(metrics()) + atlas() + potentialBridge() + regionalTable(), potential, team, outstanding, lookup, method }[state.view])();
   $("#interval-label").hidden = state.view !== "overview";
   $("#period").disabled = state.view === "lookup" || state.view === "method";
 }
