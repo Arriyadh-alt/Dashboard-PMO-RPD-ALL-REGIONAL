@@ -43,7 +43,7 @@ function kpis(total) {
     ["Assign FA", total.assign, "Siap dijadwalkan pemasangan"],
     ["Outstanding", total.outstanding, "Berminat yang belum Assign FA"],
     ["Terpasang", total.installed, pct(total.installed, total.interested) + " konversi dari Berminat"],
-    ["Sisa potensi", total.remaining, "Master POTENSI yang belum Berminat"],
+    ["Sisa potensi", total.remaining, "Calon tindak lanjut; kelayakan belum seluruhnya terverifikasi"],
   ];
   return '<section class="kpis">' + cards.map(([label, value, note], i) => '<article class="kpi ' + (i === 5 ? "emphasis" : "") + '"><span class="kpi-label">' + label + '</span><div class="kpi-value">' + fmt(value) + '</div><span class="kpi-note">' + note + "</span></article>").join("") + "</section>";
 }
@@ -75,9 +75,9 @@ function regionalTable() {
 function overview() {
   const total = metrics();
   const stockNote = state.period ? " Kartu sisa potensi tetap memakai seluruh periode Update." : "";
-  const text = '<div class="analysis-callout"><p><strong>Total Berminat pada cakupan survei: ' + fmt(total.interested) + '.</strong> Sisa potensi ' + fmt(total.remaining) + ' berasal dari ' + fmt(total.potential) + ' PAM ID berlabel POTENSI di master, dikurangi ' + fmt(total.matched) + ' ID pada stok tersebut yang sudah Berminat di seluruh data Update.' + stockNote + '</p></div>';
+  const text = '<div class="analysis-callout"><p><strong>Sisa calon tindak lanjut: ' + fmt(total.remaining) + ' PAM ID.</strong> Baseline ' + fmt(total.potential) + ' − Berminat dalam baseline ' + fmt(total.matched) + ' − dikeluarkan sementara ' + fmt(total.excluded) + '. Tidak Berminat dan RNO tetap termasuk calon tindak lanjut. Angka ini bukan jumlah kelayakan teknis yang sudah terverifikasi.' + stockNote + '</p></div>';
   const flow = panel("Tahapan pemberkasan", "Assign FA, Outstanding, Terpasang, dan Cancel merupakan bagian dari Berminat.", barRows([["Berminat", total.interested], ["Assign FA", total.assign], ["Outstanding", total.outstanding], ["Terpasang", total.installed], ["Cancel", total.cancel]], Math.max(1, total.interested)) + '<p class="note">Outstanding menunjukkan berkas Berminat yang belum Assign FA. Setelah kendalanya selesai, berkas masuk Assign FA untuk dijadwalkan.</p>');
-  const stock = panel("Kualitas potensi", "Klasifikasi Potensi Fix pada master 212 ribu dipertahankan untuk audit.", '<div class="stats-line"><span>POTENSI master <strong>' + fmt(total.potential) + '</strong></span><span>Pengurang stok <strong>' + fmt(total.matched) + "</strong></span></div><hr>" + barRows([["Sisa potensi", total.remaining], ["Perlu verifikasi", total.verify], ["Kategori lain", total.excluded]]) + '<p class="note">Perlu verifikasi mencakup RNO dan Belum Teridentifikasi. Kategori lain mencakup tidak berminat, bangunan digabung, sudah ada meter, gusuran, dan bukan potensi. Master juga mencatat Berminat secara terpisah.</p>');
+  const stock = panel("Layering potensi berdasarkan PAM ID unik", "Master 212 ribu → FINAL FLAG Update Arriyadh → hasil dan tahapan terbaru. Angka mengikuti regional; seluruh periode.", barRows([["Baseline POTENSI", total.potential], ["Belum ada hasil pasti", total.verify], ["Tidak berminat / RNO", total.remaining - total.verify], ["Berminat dalam baseline", total.matched], ["Dikeluarkan sementara", total.excluded]]) + '<p class="note">Seluruh DKI: 79.713 belum ada hasil pasti + 22.367 Tidak Berminat + 186 RNO = 102.266 sisa calon tindak lanjut. Sebanyak 45 bangunan digabung dikarantina untuk verifikasi dan 15 gusuran/relokasi dikeluarkan. Total Berminat seluruh canvassing 20.979; yang beririsan dengan baseline 104.365 adalah 2.039. Cancel tetap bagian Berminat dan belum otomatis dikembalikan ke potensi.</p>');
   return kpis(total) + text + '<div class="split">' + trend() + flow + "</div>" + regionalTable() + stock;
 }
 function weekOf(date) {
@@ -107,9 +107,9 @@ function makeFieldTree() {
     if (state.region && row[1] !== state.region) continue;
     const metric = empty();
     metric.master = 1;
-    metric.potential = Number(row[6] === "POTENSI");
-    metric.matched = Number(row[6] === "POTENSI" && interested.has(row[0]));
-    metric.remaining = metric.potential - metric.matched;
+    metric.potential = Number(row[13] === "POTENSI");
+    metric.matched = Number(row[13] === "POTENSI" && interested.has(row[0]));
+    metric.remaining = Number(row[14] || 0);
     nodes([row[1] || "Konflik sumber", row[2] || "Area tidak tercatat", row[3] || "Kelurahan tidak tercatat", row[4] ? "RW " + row[4] : "RW tidak tercatat", row[5] ? "RT " + row[5] : "RT tidak tercatat"], metric);
   }
   for (const row of state.payload.survey.filter(scopedSurvey)) {
@@ -128,7 +128,7 @@ function potential() {
   for (const key of state.path) node = node.children.get(key) || fieldRoot;
   const children = [...node.children.values()].sort((a, b) => b.remaining - a.remaining || a.name.localeCompare(b.name, "id", { numeric: true }));
   const breadcrumbs = '<div class="crumbs"><button data-path="-1">Seluruh wilayah</button>' + state.path.map((name, i) => '<span>›</span><button data-path="' + i + '">' + esc(name) + "</button>").join("") + "</div>";
-  const columns = ["Master", "Potensi AP", "Canvassing", "Berminat", "Terpasang", "Sisa potensi"];
+  const columns = ["Master", "Potensi awal", "Canvassing", "Berminat", "Terpasang", "Sisa potensi"];
   const keys = ["master", "potential", "canvassed", "interested", "installed", "remaining"];
   const table = '<div class="table-wrap" tabindex="0"><table class="field-table"><thead><tr><th>' + ["Regional", "Area bisnis", "Kelurahan", "RW", "RT"][state.path.length] + "</th>" + columns.map((c) => '<th class="num">' + c + "</th>").join("") + "</tr></thead><tbody>" + children.map((row) => '<tr><td>' + (row.children.size ? '<button class="table-link" data-drill="' + esc(row.name) + '">' + esc(row.name) + " ›</button>" : esc(row.name)) + "</td>" + keys.map((key) => n(row[key])).join("") + "</tr>").join("") + "</tbody><tfoot><tr><td>Total cakupan</td>" + keys.map((key) => n(node[key])).join("") + "</tr></tfoot></table></div>";
   return panel("Potensi sampai tingkat RT", "Regional → Area Bisnis → Kelurahan → RW → RT. Klik nama wilayah untuk melihat rinciannya.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>') + '<p class="note">Potensi dan pengurangan mengikuti wilayah master, memakai seluruh data Update. Kinerja survei mengikuti wilayah serta periode survei. RW/RT yang belum tercatat atau berbeda wilayah ditampilkan dalam kelompok tidak tercatat.</p>') + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div><p class="note">' + fmt(summary.audit.conflictCount) + " PAM ID memiliki konflik antarbaris master. Rincian konflik tersedia melalui Cek PAM ID dan tidak menambah potensi terverifikasi.</p>");
@@ -173,10 +173,10 @@ function detailCard(id) {
   const conflict = state.payload.conflicts.find((row) => row.pam === id);
   if (!survey && !master) return '<article class="record"><h2>' + esc(id) + '</h2><p class="subtitle">Tidak ditemukan pada Update maupun master terbaru.</p></article>';
   const interested = survey && norm(survey[6]) === "BERMINAT";
-  const remaining = master && master[6] === "POTENSI" && !interested;
+  const remaining = master && Boolean(master[14]);
   const row = (label, value) => "<dt>" + esc(label) + "</dt><dd>" + esc(value || "Tidak tercatat") + "</dd>";
   const surveyPart = survey ? '<div><h3>Hasil canvassing</h3><dl>' + row("Minat", survey[6]) + row("Tahap", survey[7]) + row("Tanggal survei", survey[1]) + row("Surveyor", survey[5]) + row("Regional / area", survey[2] + " / " + survey[3]) + row("Kelurahan", survey[4]) + row("Tanggal Assign FA", survey[10]) + row("Tanggal terpasang", survey[11]) + row("Status berkas", survey[12]) + row("Kendala", survey[13]) + row("Alasan belum lengkap", survey[14]) + row("Flag ilegal", survey[15]) + row("Catatan lapangan", survey[16]) + row("Baris sheet Detail", survey[18]) + "</dl></div>" : '<div><h3>Hasil canvassing</h3><p class="subtitle">PAM ID ini belum ditemukan pada sheet Detail.</p></div>';
-  let masterPart = master ? '<div><h3>Master potensi</h3><dl>' + row("Potensi Fix / AP", master[6]) + row("Sisa potensi", remaining ? "Ya — belum Berminat" : interested && master[6] === "POTENSI" ? "Dikeluarkan — sudah Berminat di Update" : "Tidak masuk POTENSI tersisa") + row("Regional / area", master[1] + " / " + master[2]) + row("Kelurahan", master[3]) + row("RW / RT", (master[4] || "Tidak tercatat") + " / " + (master[5] || "Tidak tercatat")) + row("Tarif", master[7]) + row("Kategori suplai", master[8]) + row("Baris master", master[11]) + "</dl></div>" : '<div><h3>Master potensi</h3><p class="subtitle">PAM ID tidak ada di master utama. Berminat tetap dihitung dalam kinerja Update dan tidak mengurangi stok master.</p></div>';
+  let masterPart = master ? '<div><h3>Master potensi</h3><dl>' + row("Hasil layering terbaru", master[6]) + row("AP sumber sebelum layering", master[12]) + row("FINAL FLAG Update Arriyadh", master[13] || "Tidak ditemukan") + row("Sisa potensi", remaining ? "Ya — calon tindak lanjut, kelayakan belum dipastikan" : interested && master[13] === "POTENSI" ? "Dikeluarkan — sudah Berminat di Update" : "Tidak masuk POTENSI tersisa") + row("Regional / area", master[1] + " / " + master[2]) + row("Kelurahan", master[3]) + row("RW / RT", (master[4] || "Tidak tercatat") + " / " + (master[5] || "Tidak tercatat")) + row("Tarif", master[7]) + row("Kategori suplai", master[8]) + row("Baris master", master[11]) + "</dl></div>" : '<div><h3>Master potensi</h3><p class="subtitle">PAM ID tidak ada di master utama. Berminat tetap dihitung dalam kinerja Update dan tidak mengurangi stok master.</p></div>';
   if (conflict) masterPart = '<div><h3>Konflik antarbaris master</h3><p class="subtitle">Satu ID memiliki beberapa wilayah atau kategori. Setiap kandidat ditampilkan untuk pengecekan.</p>' + conflict.rows.map((r) => "<p>Baris " + esc(r[11]) + " · " + esc(r[1] + " / " + r[2] + " / " + r[3]) + " · " + esc(r[6]) + "</p>").join("") + "</div>";
   return '<article class="record"><h2>' + esc(id) + '</h2><div class="record-grid">' + surveyPart + masterPart + "</div></article>";
 }
@@ -203,13 +203,13 @@ function outstanding() {
     panel("Daftar berkas Outstanding", "Klik PAM ID untuk memeriksa hasil Update dan master.", pagination + table);
 }
 function method() {
-  const classification = panel("Penjabaran kategori AP", "Seluruh DKI Jakarta, seluruh periode. Jumlah dihitung per PAM ID unik; konflik antarbaris dipisahkan.", '<div class="table-wrap"><table><thead><tr><th>Kategori Potensi Fix</th><th class="num">PAM ID</th></tr></thead><tbody>' +
+  const classification = panel("Penjabaran hasil layering terbaru", "Seluruh DKI Jakarta, seluruh periode. Jumlah dihitung per PAM ID unik; konflik antarbaris dipisahkan.", '<div class="table-wrap"><table><thead><tr><th>Hasil terbaru per PAM ID</th><th class="num">PAM ID</th></tr></thead><tbody>' +
     Object.entries(summary.classification).sort((a, b) => b[1] - a[1]).map(([label, count]) => '<tr><td>' + esc(label) + '</td>' + n(count) + '</tr>').join("") +
     '</tbody><tfoot><tr><td>Total PAM ID master</td>' + n(summary.audit.masterUnique) + '</tr></tfoot></table></div>');
   return classification + panel("Sumber dan definisi indikator", "Seluruh angka berasal dari workbook terbaru; tanggal survei terakhir " + summary.surveyThrough + ".", '<div class="method-grid">' + [
-    ["Potensi awal DKI Jakarta", fmt(summary.audit.masterRawRows) + " baris pada Potensi master 212Rb menjadi " + fmt(summary.audit.masterUnique) + " kunci PAM ID setelah normalisasi. Kategori AP / Potensi Fix menunjukkan hasil penilaian tiap data."],
-    ["Potensi terverifikasi", "Hanya kategori POTENSI pada kolom AP yang masuk stok potensi. RNO dan Belum Teridentifikasi tetap menjadi kelompok perlu verifikasi. Kategori gusuran, digabung, tidak berminat, sudah ada meter, dan Bukan Potensi dicatat terpisah."],
-    ["Sisa potensi", "PAM ID POTENSI di master dikurangi PAM ID yang sama berstatus Berminat di Update, satu kali per ID. Berminat di luar master tidak mengurangi stok. Wilayah pengurangan mengikuti master. Stok memakai seluruh periode."],
+    ["Potensi awal DKI Jakarta", fmt(summary.audit.masterRawRows) + " baris pada Potensi master 212Rb menjadi " + fmt(summary.audit.masterUnique) + " kunci PAM ID setelah normalisasi. Kolom AP asli disimpan sebagai jejak audit, bukan dipakai sebagai hasil akhir pembaruan."],
+    ["Batas kepastian potensi", "Jumlah kelayakan teknis terverifikasi belum dapat dipastikan dari label POTENSI saja. Hasil AO terbaru diprioritaskan; jika kosong atau Belum Diketahui, digunakan FINAL FLAG Update Arriyadh. Tidak Berminat dan RNO tidak otomatis berarti tidak layak."],
+    ["Sisa potensi", "Baseline 104.365 PAM ID FINAL FLAG POTENSI berada di master utama. Dikurangi 2.039 Berminat, 45 bangunan digabung yang menunggu verifikasi, dan 15 gusuran/relokasi menghasilkan 102.266 calon tindak lanjut. Termasuk 79.713 belum ada hasil pasti, 22.367 Tidak Berminat, dan 186 RNO. Stok memakai seluruh periode dan wilayah master."],
     ["Tahapan pemberkasan", "Berminat bersumber dari kolom Q dan diperiksa terhadap Hasil Canvasing. Konfirmasi Pemasangan membagi Berminat menjadi Assign FA, Outstanding, Done, dan Cancel. Done berarti Terpasang."],
     ["Peran sheet Arriyadh", "Update Arriyadh berisi master pembanding lama dengan " + fmt(summary.referenceOldPotential || 104365) + " POTENSI. Potensi Arriyadh adalah pivot pembanding. Keduanya tidak dijumlahkan lagi ke master utama."],
     ["Data detail dan akses", "Ringkasan umum tersedia sebelum login. Surveyor, rincian wilayah dan PAM ID berada dalam dataset terenkripsi yang dibuka setelah login. Pemegang akun dapat mengakses data detail yang berhasil didekripsi pada perangkatnya."],
