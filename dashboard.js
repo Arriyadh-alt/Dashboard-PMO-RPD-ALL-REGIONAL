@@ -208,6 +208,12 @@ function team() {
   }
   return panel("Pencapaian surveyor", (state.history ? "Nama historis di luar daftar terbaru." : fmt(state.payload.roster.length) + " surveyor pada sheet Nama Surveyor. Klik nama untuk melihat sebaran minggu dan kelurahan.") + " Diurutkan berdasarkan Berminat.", controls + table + '<p class="note">Produktivitas per hari memakai tanggal dengan aktivitas survei tercatat. Terpasang mengikuti surveyor asal pada data Update. Nilai ini tidak mengukur kehadiran atau kinerja tim pemasangan.</p>') + weekly;
 }
+function arrearsPanel(master) {
+  if (!master || master[6] === "KONFLIK SUMBER") return '<section class="arrears-panel"><h3>Tunggakan dan Denda</h3><p class="note">Nilai belum tersedia karena PAM ID tidak ditemukan atau memiliki konflik pada master.</p></section>';
+  const money=value=>value===null||value===undefined||value===""||!Number.isFinite(Number(value))?'Tidak tercatat':new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:0,maximumFractionDigits:2}).format(Number(value));
+  const discrepancy=master.slice(19,22).every(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v)))&&Math.abs(Number(master[19])+Number(master[20])-Number(master[21]))>0.01;
+  return '<section class="arrears-panel"><h3>Tunggakan dan Denda</h3><div class="arrears-grid">'+[['Total Tunggakan',master[19]],['Denda Keterlambatan',master[20]],['Total Tunggakan & Denda',master[21]],['Denda Ilegal (terpisah)',master[22]]].map(([label,value])=>'<article><span>'+label+'</span><strong>'+esc(money(value))+'</strong></article>').join('')+'</div><p class="note">Sumber: master 212 ribu, kolom Y, Z, AA, dan AB. Total mengikuti kolom AA; denda ilegal pada AB ditampilkan terpisah. Nilai sesuai file unggahan, bukan saldo tagihan real-time.</p>'+(discrepancy?'<p class="note">Perlu pemeriksaan: total AA pada sumber berbeda dari penjumlahan Y dan Z. Nilai sumber tetap ditampilkan.</p>':'')+'</section>';
+}
 function detailCard(id) {
   const survey = surveyIndex.get(id);
   const master = masterIndex.get(id);
@@ -219,7 +225,7 @@ function detailCard(id) {
   const surveyPart = survey ? '<div><h3>Hasil canvassing</h3><dl>' + row("Minat", survey[6]) + row("Tahap", survey[7]) + row("Tanggal survei", survey[1]) + row("Surveyor", survey[5]) + row("Regional / area", survey[2] + " / " + survey[3]) + row("Kelurahan", survey[4]) + row("Tanggal Assign FA", survey[10]) + row("Tanggal terpasang", survey[11]) + row("Status berkas", survey[12]) + row("Kendala", survey[13]) + row("Alasan belum lengkap", survey[14]) + row("Flag ilegal", survey[15]) + row("Catatan lapangan", survey[16]) + row("Baris sheet Detail", survey[18]) + "</dl></div>" : '<div><h3>Hasil canvassing</h3><p class="subtitle">PAM ID ini belum ditemukan pada sheet Detail.</p></div>';
   let masterPart = master ? '<div><h3>Master potensi</h3><dl>' + row("Hasil layering terbaru", master[6]) + row("AP sumber sebelum layering", master[12]) + row("FINAL FLAG Update Arriyadh", master[13] || "Tidak ditemukan") + row("Sisa potensi", remaining ? "Ya — calon tindak lanjut, kelayakan belum dipastikan" : interested && master[13] === "POTENSI" ? "Dikeluarkan — sudah Berminat di Update" : "Tidak masuk POTENSI tersisa") + row("Regional / area", master[1] + " / " + master[2]) + row("Kelurahan", master[3]) + row("RW / RT", (master[4] || "Tidak tercatat") + " / " + (master[5] || "Tidak tercatat")) + row("Tarif", master[7]) + row("Kategori suplai", master[8]) + row("Baris master", master[11]) + row("Alamat", master[15] || "Belum tercatat") + "<dt>Lokasi</dt><dd>" + locationLink(master) + "</dd>" + "</dl></div>" : '<div><h3>Master potensi</h3><p class="subtitle">PAM ID tidak ada di master utama. Berminat tetap dihitung dalam kinerja Update dan tidak mengurangi stok master.</p></div>';
   if (conflict) masterPart = '<div><h3>Konflik antarbaris master</h3><p class="subtitle">Satu ID memiliki beberapa wilayah atau kategori. Setiap kandidat ditampilkan untuk pengecekan.</p>' + conflict.rows.map((r) => "<p>Baris " + esc(r[11]) + " · " + esc(r[1] + " / " + r[2] + " / " + r[3]) + " · " + esc(r[6]) + "</p>").join("") + "</div>";
-  return '<article class="record"><h2>' + esc(id) + '</h2><div class="record-grid">' + surveyPart + masterPart + "</div></article>";
+  return '<article class="record"><h2>' + esc(id) + '</h2><div class="record-grid">' + surveyPart + masterPart + "</div>" + arrearsPanel(master) + "</article>";
 }
 function lookup() {
   return panel("Periksa PAM ID", "Masukkan satu atau beberapa PAM ID, dipisahkan spasi, koma, atau baris baru. Nol di depan boleh disertakan.", '<div class="toolbar"><label class="wide">PAM ID<textarea id="pam-query" rows="3" placeholder="Masukkan PAM ID"></textarea></label><button id="pam-search" class="primary">Cek PAM ID</button></div><p class="note">Pencarian mencakup seluruh Update dan master, di luar filter regional/periode, agar ID tetap ditemukan.</p><div id="pam-results" aria-live="polite"></div>');
@@ -294,6 +300,7 @@ async function decryptEnvelope(account, password) {
 }
 async function login(event) {
   event.preventDefault();
+  if (!summary) { $("#login-status").textContent = "Ringkasan masih dimuat. Coba masuk setelah pemuatan selesai."; return; }
   $("#login-submit").disabled = true;
   $("#login-status").textContent = "Mendekripsi data detail di perangkat ini…";
   try {
