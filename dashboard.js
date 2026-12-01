@@ -18,7 +18,7 @@ function add(target, source, keys = Object.keys(empty())) {
   return target;
 }
 function panel(title, subtitle, body, action = "") {
-  return '<section class="panel"><div class="panel-head"><div><h2>' + esc(title) + '</h2><p class="subtitle">' + esc(subtitle) + "</p></div>" + action + "</div>" + body + "</section>";
+  return '<section class="panel"><div class="panel-head"><div><h2>' + esc(title) + '</h2>' + (subtitle ? '<p class="subtitle">' + esc(subtitle) + '</p>' : '') + "</div>" + action + "</div>" + body + "</section>";
 }
 function barRows(rows, maximum) {
   const max = maximum || Math.max(1, ...rows.map((row) => row[1]));
@@ -45,7 +45,7 @@ function kpis(total) {
     ["Terpasang", total.installed, pct(total.installed, total.interested) + " konversi dari Berminat"],
     ["Sisa potensi", total.remaining, "Calon tindak lanjut; kelayakan belum seluruhnya terverifikasi"],
   ];
-  return '<section class="kpis">' + cards.map(([label, value, note], i) => '<article class="kpi ' + (i === 5 ? "emphasis" : "") + '"><span class="kpi-label">' + label + '</span><div class="kpi-value">' + fmt(value) + '</div><span class="kpi-note">' + note + "</span></article>").join("") + "</section>";
+  return '<section class="kpis">' + cards.map(([label, value, note], i) => '<article class="kpi ' + (i === 5 ? "emphasis" : "") + '"><span class="kpi-label">' + label + '</span><div class="kpi-value">' + fmt(value) + '</div></article>').join("") + "</section>";
 }
 function trend() {
   const rows = new Map();
@@ -92,12 +92,13 @@ function atlas() {
   }).join('');
   const labels = ATLAS_GEOMETRY.map(shape=>{const r=summary.regions.find(r=>r.name===shape.name);const [x,y]=shape.label;return '<g class="map-label" transform="translate('+x+','+y+')"><rect x="-47" y="-18" width="94" height="43" rx="8"/><text text-anchor="middle"><tspan x="0" y="-1">'+esc(shape.name)+'</tspan><tspan x="0" y="16" class="map-count">'+fmt(r.remaining)+'</tspan></text></g>';}).join('');
   const map = '<div class="atlas-map"><svg viewBox="0 0 500 480" role="group" aria-label="Peta lima kota Jakarta. Klik atau tekan Enter pada wilayah untuk memfilter.">'+polygons+labels+'</svg></div><div class="map-legend"><span>Sisa calon potensi</span><i></i><span>Lebih sedikit → lebih banyak</span></div><p class="note">Batas kota: <a href="https://kspservices.big.go.id/satupeta/rest/services/RBI/Administrasi_AR_KabKota_50K/MapServer/0" target="_blank" rel="noopener">Badan Informasi Geospasial</a>. Peta menunjukkan lima kota daratan; bukan batas operasional area bisnis. Angka mengikuti pengelompokan regional pada sumber data.</p>';
-  const ranking = '<div class="atlas-ranking">'+ranked.map((r,i)=>'<button class="rank-row '+(state.region===r.name?'selected':'')+'" data-region="'+esc(r.name)+'"><span class="rank-number">'+(i+1)+'</span><span class="rank-name">'+esc(r.name)+'<span class="rank-track"><i style="width:'+100*r.remaining/max+'%"></i></span></span><strong>'+fmt(r.remaining)+'</strong></button>').join('')+'</div><p class="note">Klik wilayah untuk menghubungkan peta, angka utama, dan grafik. Sisa potensi memakai seluruh periode.</p>';
-  return '<div class="atlas-grid">'+panel('Atlas Potensi Jakarta','Pilih wilayah untuk melihat cakupan regional.',map)+panel('Sisa Potensi per Regional','PAM ID unik · calon tindak lanjut',ranking)+'</div>';
+  const ranking = '<div class="atlas-ranking">'+ranked.map((r,i)=>'<button class="rank-row '+(state.region===r.name?'selected':'')+'" data-region="'+esc(r.name)+'"><span class="rank-number">'+(i+1)+'</span><span class="rank-name">'+esc(r.name)+'<span class="rank-track"><i style="width:'+100*r.remaining/max+'%"></i></span></span><strong>'+fmt(r.remaining)+'</strong></button>').join('')+'</div>';
+  return '<div class="atlas-grid">'+panel('Atlas Potensi Jakarta','Pilih wilayah untuk melihat cakupan regional.',map)+panel('Sisa Potensi per Regional','Norek / Nomen yang memiliki potensi berminat',ranking)+'</div>';
 }
 function potentialBridge() {
  const total=metrics();
- return panel('Alur Potensi','Pencocokan PAM ID unik; seluruh periode. Berminat cocok adalah irisan dengan Potensi Terupdate.', '<div class="potential-bridge">'+[['Potensi Awal',total.master],['Potensi Terupdate',total.potential-total.excluded],['Berminat cocok',total.matched],['Sisa Potensi',total.remaining]].map(([label,value])=>'<article><span>'+label+'</span><strong>'+fmt(value)+'</strong></article>').join('')+'</div><p class="note">Potensi Terupdate − Berminat cocok = Sisa Potensi. Tidak Berminat dan RNO masih termasuk calon tindak lanjut; kelayakan teknis belum seluruhnya terverifikasi.</p>');
+ const values=[['Potensi Master',total.potential-total.excluded],['Berminat',total.matched],['Sisa Potensi',total.remaining]];
+ return panel('Alur Potensi','', '<div class="potential-equation">'+values.map(([label,value],i)=>(i?'<span class="equation-symbol" aria-hidden="true">'+(i===1?'−':'=')+'</span>':'')+'<article><span>'+label+'</span><strong>'+fmt(value)+'</strong></article>').join('')+'</div>');
 }
 document.addEventListener('click', event=>{const region=event.target.closest('[data-map-region]');if(region){state.region=state.region===region.dataset.mapRegion?'':region.dataset.mapRegion;$('#region').value=state.region;state.path=[];resetDerived();render();}});
 document.addEventListener('keydown',event=>{const region=event.target.closest('[data-map-region]');if(region&&['Enter',' '].includes(event.key)){event.preventDefault();region.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
@@ -152,7 +153,7 @@ function potential() {
   const columns = ["Potensi Awal", "Potensi Terupdate", "Canvassing", "Berminat", "Terpasang", "Sisa Potensi"];
   const keys = ["master", "potential", "canvassed", "interested", "installed", "remaining"];
   const table = '<div class="table-wrap" tabindex="0"><table class="field-table"><thead><tr><th>' + ["Regional", "Area bisnis", "Kelurahan", "RW", "RT"][state.path.length] + "</th>" + columns.map((c) => '<th class="num">' + c + "</th>").join("") + "</tr></thead><tbody>" + children.map((row) => '<tr><td>' + (row.children.size ? '<button class="table-link" data-drill="' + esc(row.name) + '">' + esc(row.name) + " ›</button>" : esc(row.name)) + "</td>" + keys.map((key) => key === "remaining" && row[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify([...state.path,row.name])) + '" aria-label="Lihat '+fmt(row[key])+' alamat sisa potensi di '+esc(row.name)+'">' + fmt(row[key]) + '</button></td>' : n(row[key])).join("") + "</tr>").join("") + "</tbody><tfoot><tr><td>Total cakupan</td>" + keys.map((key) => key === "remaining" && node[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify(state.path)) + '">' + fmt(node[key]) + '</button></td>' : n(node[key])).join("") + "</tr></tfoot></table></div>";
-  return panel("Potensi sampai tingkat RT", "Regional → Area Bisnis → Kelurahan → RW → RT. Klik nama wilayah untuk rincian. Klik angka Sisa Potensi untuk daftar alamat dan Google Maps.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>') + '<p class="note">Potensi Awal = seluruh PAM ID unik master. Potensi Terupdate = baseline POTENSI setelah pengeluaran gusuran dan karantina bangunan digabung. Sisa Potensi = Potensi Terupdate dikurangi Berminat yang PAM ID-nya ada dalam kelompok tersebut. Kolom Berminat menampilkan seluruh pencapaian canvassing, termasuk ID di luar kelompok potensi. Tidak Berminat dan RNO tetap calon tindak lanjut, bukan otomatis tidak layak. Kinerja survei mengikuti wilayah serta periode survei. RW/RT yang belum tercatat atau berbeda wilayah ditampilkan dalam kelompok tidak tercatat.</p>') + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div><p class="note">' + fmt(summary.audit.conflictCount) + " PAM ID memiliki konflik antarbaris master. Rincian konflik tersedia melalui Cek PAM ID dan tidak menambah potensi terverifikasi.</p>");
+  return panel("Potensi sampai tingkat RT", "Regional → Area Bisnis → Kelurahan → RW → RT. Klik nama wilayah untuk rincian. Klik angka Sisa Potensi untuk daftar alamat dan Google Maps.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>') + '<p class="note">Potensi Awal = seluruh PAM ID unik master. Potensi Terupdate = baseline POTENSI setelah pengeluaran gusuran dan karantina bangunan digabung. Sisa Potensi = Potensi Terupdate dikurangi Berminat yang PAM ID-nya ada dalam kelompok tersebut. Kolom Berminat menampilkan seluruh pencapaian canvassing, termasuk ID di luar kelompok potensi. Tidak Berminat dan RNO tetap calon tindak lanjut, bukan otomatis tidak layak. Kinerja survei mengikuti wilayah serta periode survei. RW/RT yang belum tercatat atau berbeda wilayah ditampilkan dalam kelompok tidak tercatat.</p>') + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div><p class="note">' + fmt(summary.audit.conflictCount) + " PAM ID memiliki konflik antarbaris master. Rincian konflik tersedia melalui Cek Norek/Nomen dan tidak menambah potensi terverifikasi.</p>");
 }
 function locationLink(master) {
   const lat=master[16],lng=master[17];
@@ -228,7 +229,7 @@ function detailCard(id) {
   return '<article class="record"><h2>' + esc(id) + '</h2><div class="record-grid">' + surveyPart + masterPart + "</div>" + arrearsPanel(master) + "</article>";
 }
 function lookup() {
-  return panel("Periksa PAM ID", "Masukkan satu atau beberapa PAM ID, dipisahkan spasi, koma, atau baris baru. Nol di depan boleh disertakan.", '<div class="toolbar"><label class="wide">PAM ID<textarea id="pam-query" rows="3" placeholder="Masukkan PAM ID"></textarea></label><button id="pam-search" class="primary">Cek PAM ID</button></div><p class="note">Pencarian mencakup seluruh Update dan master, di luar filter regional/periode, agar ID tetap ditemukan.</p><div id="pam-results" aria-live="polite"></div>');
+  return panel("Periksa PAM ID", "Loginkan satu atau beberapa PAM ID, dipisahkan spasi, koma, atau baris baru. Nol di depan boleh disertakan.", '<div class="toolbar"><label class="wide">PAM ID<textarea id="pam-query" rows="3" placeholder="Loginkan PAM ID"></textarea></label><button id="pam-search" class="primary">Cek Norek/Nomen</button></div><p class="note">Pencarian mencakup seluruh Update dan master, di luar filter regional/periode, agar ID tetap ditemukan.</p><div id="pam-results" aria-live="polite"></div>');
 }
 function outstanding() {
   const rows = state.payload.survey.filter(scopedSurvey).filter((row) => row[7] === "Outstanding");
@@ -259,19 +260,19 @@ function method() {
     ["Sisa potensi", "Baseline 104.365 PAM ID FINAL FLAG POTENSI berada di master utama. Dikurangi 2.039 Berminat, 45 bangunan digabung yang menunggu verifikasi, dan 15 gusuran/relokasi menghasilkan 102.266 calon tindak lanjut. Termasuk 79.713 belum ada hasil pasti, 22.367 Tidak Berminat, dan 186 RNO. Stok memakai seluruh periode dan wilayah master."],
     ["Tahapan pemberkasan", "Berminat bersumber dari kolom Q dan diperiksa terhadap Hasil Canvasing. Konfirmasi Pemasangan membagi Berminat menjadi Assign FA, Outstanding, Done, dan Cancel. Done berarti Terpasang."],
     ["Peran sheet Arriyadh", "Update Arriyadh berisi master pembanding lama dengan " + fmt(summary.referenceOldPotential || 104365) + " POTENSI. Potensi Arriyadh adalah pivot pembanding. Keduanya tidak dijumlahkan lagi ke master utama."],
-    ["Data detail dan akses", "Ringkasan umum tersedia sebelum login. Surveyor, rincian wilayah dan PAM ID berada dalam dataset terenkripsi yang dibuka setelah login. Pemegang akun dapat mengakses data detail yang berhasil didekripsi pada perangkatnya."],
+    ["Data detail dan akses", "Summary tersedia sebelum login. Surveyor, rincian wilayah dan PAM ID berada dalam dataset terenkripsi yang dibuka setelah login. Pemegang akun dapat mengakses data detail yang berhasil didekripsi pada perangkatnya."],
   ].map(([title, text]) => "<article><h3>" + title + "</h3><p>" + text + "</p></article>").join("") + '</div><p class="note">' + fmt(summary.audit.conflictCount) + " kunci PAM ID master memiliki konflik antarbaris dan dicatat untuk pemeriksaan. Pengurangan ganda dicegah dengan pencocokan ID unik.</p>");
 }
 function render() {
   if (!summary) return;
   document.querySelectorAll("nav button").forEach((button) => button.classList.toggle("active", button.dataset.view === state.view));
-  const titles = { overview: "Kinerja RPD Jakarta", atlas: "Atlas Jakarta", locations: "Alamat Sisa Potensi", potential: "Potensi wilayah", team: "Kinerja surveyor", outstanding: "Outstanding", lookup: "Cek PAM ID", method: "Sumber & perhitungan" };
+  const titles = { overview: "Monitoring Kinerja RPD All Regional", atlas: "Peta Regional", locations: "Alamat Sisa Potensi", potential: "Potensi Regional", team: "Produktifitas Surveyor", outstanding: "Outstanding", lookup: "Cek Norek/Nomen", method: "Data Details" };
   $("#page-title").textContent = titles[state.view];
   $("#page-subtitle").textContent = "Monitoring produktivitas pemberkasan dan surveyor · seluruh regional Jakarta";
   $("#scope-tag").textContent = (state.region ? "Regional " + state.region : "Seluruh DKI Jakarta") + (state.period ? " · " + state.period : "");
   $("#feedback").textContent = "Survei sampai " + summary.surveyThrough + " · " + (state.period ? "Tahapan pada kohor survei " + state.period + ". Potensi memakai seluruh periode." : "Seluruh periode survei. Tahapan mengikuti tarikan terbaru.") + (state.week ? " Detail kinerja difilter ke minggu " + state.week + "." : "");
   const locked = ["locations", "potential", "team", "outstanding", "lookup"].includes(state.view) && !state.payload;
-  $("#content").innerHTML = locked ? '<section class="panel lock-panel"><p class="eyebrow">AKSES DETAIL</p><h2>Masuk untuk melihat rincian</h2><p class="subtitle">Akun dashboard membuka rincian potensi wilayah, surveyor, dan pengecekan PAM ID.</p><button class="primary" data-login>Masuk ke dashboard</button></section>' : ({ overview, locations: remainingLocations, atlas: () => kpis(metrics()) + atlas() + potentialBridge() + regionalTable(), potential, team, outstanding, lookup, method }[state.view])();
+  $("#content").innerHTML = locked ? '<section class="panel lock-panel"><p class="eyebrow">AKSES DETAIL</p><h2>Login untuk melihat rincian</h2><p class="subtitle">Akun dashboard membuka rincian potensi wilayah, surveyor, dan pengecekan PAM ID.</p><button class="primary" data-login>Login ke dashboard</button></section>' : ({ overview, locations: remainingLocations, atlas: () => kpis(metrics()) + atlas() + potentialBridge() + regionalTable(), potential, team, outstanding, lookup, method }[state.view])();
   $("#interval-label").hidden = state.view !== "overview";
   $("#period").disabled = state.view === "lookup" || state.view === "locations" || state.view === "method";
 }
@@ -300,7 +301,7 @@ async function decryptEnvelope(account, password) {
 }
 async function login(event) {
   event.preventDefault();
-  if (!summary) { $("#login-status").textContent = "Ringkasan masih dimuat. Coba masuk setelah pemuatan selesai."; return; }
+  if (!summary) { $("#login-status").textContent = "Summary masih dimuat. Coba masuk setelah pemuatan selesai."; return; }
   $("#login-submit").disabled = true;
   $("#login-status").textContent = "Mendekripsi data detail di perangkat ini…";
   try {
@@ -338,7 +339,7 @@ document.addEventListener("click", (event) => {
   if (button.id === "pam-search") {
     const tokens = $("#pam-query").value.trim().split(/[\s,;]+/).filter(Boolean);
     const ids = [...new Set(tokens.map(pam).filter(Boolean))];
-    $("#pam-results").innerHTML = !ids.length ? '<p class="empty">Masukkan PAM ID berupa angka.</p>' : ids.length > 100 ? '<p class="empty">Maksimal 100 PAM ID untuk sekali pengecekan.</p>' : ids.map(detailCard).join("");
+    $("#pam-results").innerHTML = !ids.length ? '<p class="empty">Loginkan PAM ID berupa angka.</p>' : ids.length > 100 ? '<p class="empty">Maksimal 100 PAM ID untuk sekali pengecekan.</p>' : ids.map(detailCard).join("");
   }
 });
 document.addEventListener("change", (event) => {
@@ -358,7 +359,7 @@ document.addEventListener("input", (event) => {
   }
 });
 $("#reset").onclick = () => { state.region = state.period = state.week = ""; state.path = []; $("#region").value = $("#period").value = ""; resetDerived(); render(); };
-$("#theme").onclick = () => { const dark = document.body.classList.toggle("dark"); $("#theme").textContent = dark ? "Mode terang" : "Mode malam"; localStorage.setItem("rpd-theme-v6", dark ? "dark" : "light"); };
+$("#theme").onclick = () => { const dark = document.body.classList.toggle("dark"); $("#theme").textContent = dark ? "Light Mode" : "Dark Mode"; localStorage.setItem("rpd-theme-v6", dark ? "dark" : "light"); };
 try { if (localStorage.getItem("rpd-theme-v6") === "dark") $("#theme").click(); } catch {}
 $("#print").onclick = () => window.print();
 $("#login-open").onclick = loginOpen;
@@ -370,14 +371,14 @@ $("#logout").onclick = () => {
   state.path = []; state.remainingPath=[];state.remainingQuery="";state.remainingPage=0; state.history = false;
   surveyIndex.clear(); masterIndex.clear(); resetDerived();
   $("#login-open").hidden = false; $("#logout").hidden = true;
-  $("#access-label").textContent = "Ringkasan umum";
-  $("#access-description").textContent = "Masuk untuk melihat wilayah, surveyor, dan hasil pengecekan PAM ID.";
+  $("#access-label").textContent = "Summary";
+  $("#access-description").textContent = "Login untuk melihat wilayah, surveyor, dan hasil pengecekan PAM ID.";
   render();
 };
 (async () => {
   try {
     const response = await fetch("public-summary.json", { cache: "no-store" });
-    if (!response.ok) throw new Error("Ringkasan belum dapat dimuat.");
+    if (!response.ok) throw new Error("Summary belum dapat dimuat.");
     summary = await response.json();
     for (const row of summary.regions) $("#region").insertAdjacentHTML("beforeend", '<option value="' + esc(row.name) + '">Regional ' + esc(row.name) + "</option>");
     const periods = [...new Set(summary.monthly.map((row) => row.name))].filter((x) => /^\d{4}-\d{2}$/.test(x)).sort().reverse();

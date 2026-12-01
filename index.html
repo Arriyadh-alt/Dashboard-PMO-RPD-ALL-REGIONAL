@@ -7,19 +7,19 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>PMO RPD PAM JAYA — Dashboard</title>
-  <link rel="stylesheet" href="dashboard.css?v=arrears-1">
+  <link rel="stylesheet" href="dashboard.css?v=labels-dec1">
   <script src="atlas-geometry.js?v=atlas-1" defer></script>
-  <script src="dashboard.js?v=arrears-1" defer></script>
+  <script src="dashboard.js?v=labels-dec1" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./"><img class="brand-logo" src="pam-jaya-logo.png" alt="PAM JAYA"><span>ANALISIS RPD<small>DKI JAKARTA</small></span></a>
-    <div class="actions"><button id="theme" aria-label="Ubah mode terang atau malam">Mode malam</button><button id="print">Cetak / PDF</button><button id="login-open" class="primary">Masuk</button><button id="logout" hidden>Keluar</button></div>
+    <a class="brand" href="./"><img class="brand-logo" src="pam-jaya-logo.png" alt="PAM JAYA"><span class="brand-name">Project Management Office<small>Reconnection Permanent Disconnection</small><small>PAM JAYA</small></span></a>
+    <div class="actions"><button id="theme" aria-label="Switch Light Mode / Dark Mode">Dark Mode</button><button id="print">Print</button><button id="login-open" class="primary">Login</button><button id="logout" hidden>Keluar</button></div>
   </header>
   <div class="workspace">
-    <aside><span class="nav-label">DASHBOARD</span><nav aria-label="Menu dashboard"><button data-view="overview" class="active">Ringkasan</button><button data-view="atlas">Atlas Jakarta</button><button data-view="potential">Potensi wilayah <small>Detail login</small></button><button data-view="team">Kinerja surveyor <small>Detail login</small></button><button data-view="outstanding">Outstanding <small>Detail login</small></button><button data-view="lookup">Cek PAM ID <small>Detail login</small></button><button data-view="method">Sumber & perhitungan</button></nav><div class="aside-note"><strong id="access-label">Ringkasan umum</strong><p id="access-description">Masuk untuk melihat wilayah, surveyor, dan hasil pengecekan PAM ID.</p><span id="source-date">Memuat data…</span></div></aside>
+    <aside><span class="nav-label">DASHBOARD</span><nav aria-label="Menu dashboard"><button data-view="overview" class="active">Summary</button><button data-view="atlas">Peta Regional</button><button data-view="potential">Potensi Regional <small>Detail login</small></button><button data-view="team">Produktifitas Surveyor <small>Detail login</small></button><button data-view="outstanding">Outstanding <small>Detail login</small></button><button data-view="lookup">Cek Norek/Nomen <small>Detail login</small></button><button data-view="method">Data Details</button></nav><div class="aside-note"><strong id="access-label">Summary</strong><p id="access-description">Login untuk melihat wilayah, surveyor, dan hasil pengecekan PAM ID.</p><span id="source-date">Memuat data…</span></div></aside>
     <main id="main">
-      <section class="page-heading"><div><p class="eyebrow">JAKARTA ATLAS · EXECUTIVE MONOCHROME</p><h1 id="page-title">Ringkasan kinerja</h1><p class="subtitle" id="page-subtitle">Data Analisis PMO RPD Regional Jakarta</p></div><div class="scope-tag" id="scope-tag">Seluruh DKI Jakarta</div></section>
+      <section class="page-heading"><div><h1 id="page-title">Summary kinerja</h1><p class="subtitle" id="page-subtitle">Data Analisis PMO RPD Regional Jakarta</p></div><div class="scope-tag" id="scope-tag">Seluruh DKI Jakarta</div></section>
       <section class="filters" aria-label="Filter dashboard"><label>Regional<select id="region"><option value="">Semua regional</option></select></label><label>Periode survei<select id="period"><option value="">Seluruh periode</option></select></label><label id="interval-label">Tren<select id="interval"><option value="monthly">Bulanan</option><option value="weekly">Mingguan</option></select></label><button id="reset">Reset filter</button></section>
       <p id="feedback" class="feedback" role="status" aria-live="polite">Memuat ringkasan…</p>
       <div id="content"></div>
@@ -29,5 +29,5 @@
     <div class="footer-brand"><strong>Arriyadh · Project Management Office</strong><span>Reconnection &amp; Permanent Disconnection</span></div>
     <div class="footer-context"><span>PAM JAYA · DKI Jakarta</span><span id="footer-source"></span></div>
   </footer>
-  <dialog id="login-dialog"><form id="login-form"><button class="close" type="button" id="login-close" aria-label="Tutup dialog login">×</button><p class="eyebrow">AKSES DETAIL</p><h2>Masuk ke dashboard</h2><p class="subtitle">Gunakan akun dashboard yang sudah terdaftar.</p><label>Akun<input id="account" autocomplete="username" required></label><label>Kata sandi<input id="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-submit">Masuk</button><p id="login-status" class="subtitle" role="status" aria-live="polite"></p><p class="security-note">Data detail dibuka melalui dekripsi di perangkat ini. Pemegang akun dapat mengakses detail dataset yang dibuka.</p></form></dialog>
+  <dialog id="login-dialog"><form id="login-form"><button class="close" type="button" id="login-close" aria-label="Tutup dialog login">×</button><p class="eyebrow">AKSES DETAIL</p><h2>Login ke dashboard</h2><p class="subtitle">Gunakan akun dashboard yang sudah terdaftar.</p><label>Akun<input id="account" autocomplete="username" required></label><label>Kata sandi<input id="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-submit">Login</button><p id="login-status" class="subtitle" role="status" aria-live="polite"></p><p class="security-note">Data detail dibuka melalui dekripsi di perangkat ini. Pemegang akun dapat mengakses detail dataset yang dibuka.</p></form></dialog>
 </body></html>
