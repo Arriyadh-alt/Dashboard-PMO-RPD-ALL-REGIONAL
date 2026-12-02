@@ -284,7 +284,14 @@ async function decryptEnvelope(account, password) {
   const b64 = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
   const id = account.replace(/\s+/g, "").toLowerCase();
   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(id)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
-  const wrapper = envelope.u[hash];
+  let wrapper = envelope.u[hash];
+  if (!wrapper) {
+    const response = await fetch("additional-accounts.json", { cache: "no-store" });
+    if (response.ok) {
+      const additional = await response.json();
+      wrapper = additional.u && additional.u[hash];
+    }
+  }
   if (!wrapper) throw new Error("Akun atau kata sandi tidak cocok.");
   const base = await crypto.subtle.importKey("raw", enc.encode(id + "\n" + password.trim()), "PBKDF2", false, ["deriveKey"]);
   const wrappedKey = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(wrapper.s), iterations: 500000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
@@ -297,7 +304,7 @@ async function decryptEnvelope(account, password) {
   const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
   const data = JSON.parse(text);
   if (data.schema !== 6 || data.version !== summary.version) throw new Error("Versi data belum cocok. Muat ulang halaman.");
-  return { data, role: wrapper.r === "a" ? "Administrator" : "Pengguna" };
+  return { data, role: wrapper.r === "a" ? "Administrator" : wrapper.n || "Pengguna" };
 }
 async function login(event) {
   event.preventDefault();
