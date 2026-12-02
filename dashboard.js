@@ -265,7 +265,13 @@ function method() {
 }
 function render() {
   if (!summary) return;
-  document.querySelectorAll("nav button").forEach((button) => button.classList.toggle("active", button.dataset.view === state.view));
+  const surveyorViews = new Set(["overview", "atlas", "potential", "locations", "lookup"]);
+  const restrictedSurveyor = state.role === "Surveyor";
+  if (restrictedSurveyor && !surveyorViews.has(state.view)) state.view = "overview";
+  document.querySelectorAll("nav button").forEach((button) => {
+    button.hidden = restrictedSurveyor && !surveyorViews.has(button.dataset.view);
+    button.classList.toggle("active", button.dataset.view === state.view);
+  });
   const titles = { overview: "Monitoring Kinerja RPD All Regional", atlas: "Peta Regional", locations: "Alamat Sisa Potensi", potential: "Potensi Regional", team: "Produktifitas Surveyor", outstanding: "Outstanding", lookup: "Cek Norek/Nomen", method: "Data Details" };
   $("#page-title").textContent = titles[state.view];
   $("#page-subtitle").textContent = "Monitoring produktivitas pemberkasan dan surveyor · seluruh regional Jakarta";
@@ -319,7 +325,7 @@ async function login(event) {
     $("#login-dialog").close(); $("#password").value = "";
     $("#login-open").hidden = true; $("#logout").hidden = false;
     $("#access-label").textContent = result.role;
-    $("#access-description").textContent = "Detail potensi, surveyor, dan PAM ID tersedia pada sesi ini.";
+    $("#access-description").textContent = result.role === "Surveyor" ? "Akses lihat Summary, Peta Regional, Potensi Regional, dan Cek Norek/Nomen." : "Detail potensi, surveyor, dan PAM ID tersedia pada sesi ini.";
     resetDerived(); render();
   } catch (error) { $("#login-status").textContent = error.message; }
   finally { $("#login-submit").disabled = false; }
