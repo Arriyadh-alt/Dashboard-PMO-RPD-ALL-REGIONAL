@@ -26,13 +26,33 @@
     return rows[0].payload;
   }
 
-  async function rpc(fnName, params) {
+  async function refreshSession() {
+    if (!session || !session.refreshToken) return false;
+    const c = cfg();
+    const res = await fetch(c.url.replace(/\/$/, "") + "/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: { apikey: c.anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refreshToken }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data || !data.access_token) return false;
+    session.accessToken = data.access_token;
+    if (data.refresh_token) session.refreshToken = data.refresh_token;
+    return true;
+  }
+
+  async function rpc(fnName, params, retried) {
     const c = cfg();
     const res = await fetch(c.url.replace(/\/$/, "") + "/rest/v1/rpc/" + fnName, {
       method: "POST",
       headers: headers(true),
       body: JSON.stringify(params || {}),
     });
+    if (res.status === 401 && !retried && session && session.refreshToken) {
+      const refreshed = await refreshSession();
+      if (refreshed) return rpc(fnName, params, true);
+    }
     if (!res.ok) {
       let msg = "Gagal mengambil data live (" + res.status + ").";
       try {
