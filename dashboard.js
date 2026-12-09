@@ -7,6 +7,8 @@ const pam = (value) => /^\d{1,9}$/.test(String(value).trim()) && Number(value) >
 const norm = (value) => String(value || "").trim().toUpperCase().replace(/\s+/g, " ");
 const state = { view: "overview", region: "", period: "", interval: "monthly", role: "", payload: null, liveProfile: null, path: [], teamQuery: "", korlap: "", history: false, remainingPath: [], remainingPage: 0, remainingQuery: "", teamStatus: "", rosterSelected: "", week: "", outstandingPage: 0 };
 let liveReqSeq = 0;
+let liveLookupSeq = 0;
+let pendingTeamFocus = null;
 let summary;
 let surveyIndex = new Map();
 let masterIndex = new Map();
@@ -316,12 +318,18 @@ function liveDetailCard(item) {
 async function renderLiveLookup(ids) {
   const box = $("#pam-results");
   if (!box) return;
+  const seq = ++liveLookupSeq;
   box.innerHTML = '<p class="note">Mencari ' + fmt(ids.length) + ' PAM ID secara live…</p>';
   try {
     const items = await window.RPDLive.rpc("lookup_pam_ids", { p_ids: ids });
-    box.innerHTML = items.length ? items.map(liveDetailCard).join("") : '<p class="empty">Tidak ditemukan.</p>';
+    if (seq !== liveLookupSeq || !state.liveProfile) return;
+    const currentBox = $("#pam-results");
+    if (!currentBox) return;
+    currentBox.innerHTML = items.length ? items.map(liveDetailCard).join("") : '<p class="empty">Tidak ditemukan.</p>';
   } catch (err) {
-    box.innerHTML = '<p class="empty">' + esc(err.message) + "</p>";
+    if (seq !== liveLookupSeq || !state.liveProfile) return;
+    const currentBox = $("#pam-results");
+    if (currentBox) currentBox.innerHTML = '<p class="empty">' + esc(err.message) + "</p>";
   }
 }
 async function renderLiveView() {
@@ -339,18 +347,25 @@ async function renderLiveView() {
       const table = '<div class="table-wrap" tabindex="0"><table class="field-table"><thead><tr><th>' + ["Regional", "Area bisnis", "Kelurahan", "RW", "RT"][state.path.length] + "</th>" + columns.map((c) => '<th class="num">' + c + "</th>").join("") + "</tr></thead><tbody>" + children.map((row) => '<tr><td>' + (row.has_children ? '<button class="table-link" data-drill="' + esc(row.name) + '">' + esc(row.name) + " ›</button>" : esc(row.name)) + "</td>" + keys.map((key) => key === "remaining" && row[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify([...state.path, row.name])) + '">' + fmt(row[key]) + '</button></td>' : n(row[key])).join("") + "</tr>").join("") + "</tbody><tfoot><tr><td>Total cakupan</td>" + keys.map((key) => key === "remaining" && node[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify(state.path)) + '">' + fmt(node[key]) + '</button></td>' : n(node[key])).join("") + "</tr></tfoot></table></div>";
       $("#content").innerHTML = panel("Potensi sampai tingkat RT", "Live Supabase · Regional → Area Bisnis → Kelurahan → RW → RT.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>')) + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div>');
     } else if (state.view === "locations") {
-      const data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
-      if (seq !== liveReqSeq) return;
+      let data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+      if (seq !== liveReqSeq || !state.liveProfile) return;
       const pages = Math.max(1, Math.ceil((data.totalFiltered || 0) / 50));
+      if (state.remainingPage >= pages) {
+        state.remainingPage = pages - 1;
+        data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+        if (seq !== liveReqSeq || !state.liveProfile) return;
+      }
       const shown = data.rows || [];
+      const canLookup = !state.liveProfile || !Array.isArray(state.liveProfile.allowed_views) || state.liveProfile.allowed_views.includes("lookup");
       const loc = (lat, lng) => (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -6.6 || lat > -5.8 || lng < 106.4 || lng > 107.2) ? '<span class="note">Koordinat belum valid / belum tersedia</span>' : '<a class="maps-link" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lat + "," + lng) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Buka Google Maps</a><small class="coordinate-note">' + esc(lat) + ", " + esc(lng) + "</small>";
       const controls = '<div class="toolbar"><button data-view="potential">Kembali ke potensi wilayah</button><label class="wide">Cari PAM ID atau alamat<input id="remaining-query" value="' + esc(state.remainingQuery) + '" placeholder="Ketik lalu tekan Enter"></label></div>';
       const pagination = '<div class="pagination"><span>' + fmt(data.totalFiltered) + ' hasil · halaman ' + fmt(state.remainingPage + 1) + ' / ' + fmt(pages) + '</span><button data-remaining-page="' + (state.remainingPage - 1) + '" ' + (!state.remainingPage ? 'disabled' : '') + '>Sebelumnya</button><button data-remaining-page="' + (state.remainingPage + 1) + '" ' + (state.remainingPage >= pages - 1 ? 'disabled' : '') + '>Berikutnya</button></div>';
-      const table = '<div class="table-wrap"><table class="locations-table"><thead><tr><th>PAM ID</th><th>Alamat master</th><th>Wilayah</th><th>Hasil terakhir</th><th>Lokasi</th></tr></thead><tbody>' + shown.map((m) => '<tr><td><button class="table-link" data-pam="' + esc(m.pam_id) + '">' + esc(m.pam_id) + '</button></td><td>' + esc(m.address || 'Alamat belum tercatat') + '</td><td>' + esc(m.kelurahan) + '<br><small>RW ' + esc(m.rw || '—') + ' / RT ' + esc(m.rt || '—') + ' · ' + esc(m.area_bisnis) + '</small></td><td>' + esc(m.layer_result) + '</td><td>' + loc(m.lat, m.lng) + '</td></tr>').join("") + '</tbody></table></div>';
+      const pamCell = (id) => canLookup ? '<button class="table-link" data-pam="' + esc(id) + '">' + esc(id) + '</button>' : esc(id);
+      const table = '<div class="table-wrap"><table class="locations-table"><thead><tr><th>PAM ID</th><th>Alamat master</th><th>Wilayah</th><th>Hasil terakhir</th><th>Lokasi</th></tr></thead><tbody>' + shown.map((m) => '<tr><td>' + pamCell(m.pam_id) + '</td><td>' + esc(m.address || 'Alamat belum tercatat') + '</td><td>' + esc(m.kelurahan) + '<br><small>RW ' + esc(m.rw || '—') + ' / RT ' + esc(m.rt || '—') + ' · ' + esc(m.area_bisnis) + '</small></td><td>' + esc(m.layer_result) + '</td><td>' + loc(m.lat, m.lng) + '</td></tr>').join("") + '</tbody></table></div>';
       $("#content").innerHTML = panel("Alamat Sisa Potensi", state.remainingPath.join(" / ") || state.region || "Seluruh DKI Jakarta", controls + '<p class="note">' + fmt(data.totalScope) + ' PAM ID unik pada cakupan ini (live Supabase).</p>' + pagination + (shown.length ? table : '<p class="empty">Tidak ada data yang sesuai.</p>') + pagination);
     } else if (state.view === "team") {
       const data = await window.RPDLive.rpc("get_surveyor_productivity", { p_region: state.region, p_period: state.period, p_week: state.week, p_history: state.history, p_korlap: state.korlap, p_status: state.teamStatus, p_query: state.teamQuery });
-      if (seq !== liveReqSeq) return;
+      if (seq !== liveReqSeq || !state.liveProfile) return;
       const people = data.rows || [];
       const options = (values, selected) => (values || []).map((v) => '<option ' + (v === selected ? "selected" : "") + ' value="' + esc(v) + '">' + esc(v) + "</option>").join("");
       const controls = '<div class="toolbar"><label class="wide">Cari surveyor<input id="team-query" value="' + esc(state.teamQuery) + '" placeholder="Nama surveyor"></label><label>Koordinator<select id="korlap"><option value="">Semua koordinator</option>' + options(data.korlaps, state.korlap) + '</select></label><label>Status roster<select id="team-status"><option value="">Semua status</option>' + options(data.statuses, state.teamStatus) + '</select></label><label>Minggu survei<select id="team-week"><option value="">Semua minggu</option>' + options(data.weeks, state.week) + '</select></label><button id="history-toggle">' + (state.history ? "Lihat roster saat ini" : "Lihat nama historis") + "</button></div>";
@@ -358,17 +373,30 @@ async function renderLiveView() {
       let weekly = "";
       if (state.rosterSelected) {
         const wRows = await window.RPDLive.rpc("get_surveyor_weekly", { p_surveyor: state.rosterSelected, p_region: state.region, p_period: state.period, p_week: state.week });
-        if (seq !== liveReqSeq) return;
+        if (seq !== liveReqSeq || !state.liveProfile) return;
         weekly = panel("Produktivitas mingguan · " + state.rosterSelected, "Sebaran kelurahan berdasarkan tanggal survei.", '<div class="table-wrap"><table><thead><tr><th>Awal minggu</th><th>Kelurahan</th><th class="num">Canvassing</th><th class="num">Berminat</th><th class="num">Terpasang</th></tr></thead><tbody>' + (wRows || []).map((g) => "<tr><td>" + esc(g.week) + "</td><td>" + esc(g.village) + "</td>" + n(g.canvassed) + n(g.interested) + n(g.installed) + "</tr>").join("") + "</tbody></table></div>");
       }
       $("#content").innerHTML = panel("Pencapaian surveyor", (state.history ? "Nama historis di luar daftar terbaru." : fmt(data.rosterCount) + " surveyor pada daftar aktif. Klik nama untuk melihat sebaran minggu dan kelurahan."), controls + table) + weekly;
+      if (pendingTeamFocus !== null) {
+        const input = $("#team-query");
+        if (input) { input.focus(); input.setSelectionRange(pendingTeamFocus, pendingTeamFocus); }
+        pendingTeamFocus = null;
+      }
     } else if (state.view === "outstanding") {
-      const data = await window.RPDLive.rpc("get_outstanding", { p_region: state.region, p_period: state.period, p_week: state.week, p_page: state.outstandingPage, p_page_size: 50 });
-      if (seq !== liveReqSeq) return;
+      let data = await window.RPDLive.rpc("get_outstanding", { p_region: state.region, p_period: state.period, p_week: state.week, p_page: state.outstandingPage, p_page_size: 50 });
+      if (seq !== liveReqSeq || !state.liveProfile) return;
       const total = data.total || 0;
+      const maxPage = Math.max(0, Math.ceil(total / 50) - 1);
+      if (state.outstandingPage > maxPage) {
+        state.outstandingPage = maxPage;
+        data = await window.RPDLive.rpc("get_outstanding", { p_region: state.region, p_period: state.period, p_week: state.week, p_page: state.outstandingPage, p_page_size: 50 });
+        if (seq !== liveReqSeq || !state.liveProfile) return;
+      }
+      const canLookup = !state.liveProfile || !Array.isArray(state.liveProfile.allowed_views) || state.liveProfile.allowed_views.includes("lookup");
+      const pamCell = (id) => canLookup ? '<button class="table-link" data-pam="' + esc(id) + '">' + esc(id) + '</button>' : esc(id);
       const reasonTable = '<div class="table-wrap"><table><thead><tr><th>Keterangan sumber</th><th class="num">Jumlah</th></tr></thead><tbody>' + (data.reasons || []).map((r) => '<tr><td>' + esc(r.label) + '</td>' + n(r.count) + '</tr>').join("") + '<tr><td><strong>Total Outstanding</strong></td>' + n(total) + '</tr></tbody></table></div>';
       const visible = data.rows || [];
-      const table = '<div class="table-wrap"><table><thead><tr><th>PAM ID</th><th>Regional</th><th>Area bisnis</th><th>Kelurahan</th><th>Surveyor</th><th>Status berkas</th><th>Kendala</th></tr></thead><tbody>' + visible.map((row) => '<tr><td><button class="table-link" data-pam="' + esc(row.pam_id) + '">' + esc(row.pam_id) + '</button></td><td>' + esc(row.regional) + '</td><td>' + esc(row.area_bisnis) + '</td><td>' + esc(row.kelurahan) + '</td><td>' + esc(row.surveyor) + '</td><td>' + esc(row.status_berkas) + '</td><td>' + esc(row.kendala) + '</td></tr>').join("") + '</tbody></table></div>';
+      const table = '<div class="table-wrap"><table><thead><tr><th>PAM ID</th><th>Regional</th><th>Area bisnis</th><th>Kelurahan</th><th>Surveyor</th><th>Status berkas</th><th>Kendala</th></tr></thead><tbody>' + visible.map((row) => '<tr><td>' + pamCell(row.pam_id) + '</td><td>' + esc(row.regional) + '</td><td>' + esc(row.area_bisnis) + '</td><td>' + esc(row.kelurahan) + '</td><td>' + esc(row.surveyor) + '</td><td>' + esc(row.status_berkas) + '</td><td>' + esc(row.kendala) + '</td></tr>').join("") + '</tbody></table></div>';
       const pagination = '<div class="toolbar"><p class="note">Halaman ' + (state.outstandingPage + 1) + ' dari ' + Math.max(1, Math.ceil(total / 50)) + ' · ' + fmt(total) + ' PAM ID</p><button data-outstanding-page="' + (state.outstandingPage - 1) + '" ' + (state.outstandingPage === 0 ? "disabled" : "") + '>Sebelumnya</button><button data-outstanding-page="' + (state.outstandingPage + 1) + '" ' + ((state.outstandingPage + 1) * 50 >= total ? "disabled" : "") + '>Berikutnya</button></div>';
       $("#content").innerHTML = panel("Penjabaran Outstanding", "Live Supabase · status Outstanding terkini.", reasonTable) + panel("Daftar berkas Outstanding", "Klik PAM ID untuk memeriksa hasil Update dan master.", pagination + table);
     }
@@ -468,10 +496,12 @@ document.addEventListener("click", (event) => {
     state.outstandingPage = Number(button.dataset.outstandingPage); render();
   }
   if (button.dataset.pam) {
+    if (state.liveProfile && Array.isArray(state.liveProfile.allowed_views) && !state.liveProfile.allowed_views.includes("lookup")) return;
     state.view = "lookup"; render();
-    $("#pam-query").value = button.dataset.pam;
+    const qInput = $("#pam-query");
+    if (qInput) qInput.value = button.dataset.pam;
     if (state.liveProfile) { renderLiveLookup([button.dataset.pam]); }
-    else { $("#pam-results").innerHTML = detailCard(button.dataset.pam); }
+    else if ($("#pam-results")) { $("#pam-results").innerHTML = detailCard(button.dataset.pam); }
   }
   if (button.id === "pam-search") {
     const tokens = $("#pam-query").value.trim().split(/[\s,;]+/).filter(Boolean);
@@ -483,22 +513,28 @@ document.addEventListener("click", (event) => {
   }
 });
 document.addEventListener("change", (event) => {
-  if (event.target.id === "region") { state.region = event.target.value; state.path = []; resetDerived(); render(); }
-  if (event.target.id === "period") { state.period = event.target.value; state.week = ""; resetDerived(); render(); }
+  if (event.target.id === "region") { state.region = event.target.value; state.path = []; state.remainingPage = 0; state.outstandingPage = 0; resetDerived(); render(); }
+  if (event.target.id === "period") { state.period = event.target.value; state.week = ""; state.outstandingPage = 0; resetDerived(); render(); }
   if (event.target.id === "interval") { state.interval = event.target.value; render(); }
   if (event.target.id === "korlap") { state.korlap = event.target.value; render(); }
   if (event.target.id === "team-status") { state.teamStatus = event.target.value; render(); }
-  if (event.target.id === "team-week") { state.week = event.target.value; resetDerived(); render(); }
+  if (event.target.id === "team-week") { state.week = event.target.value; state.outstandingPage = 0; resetDerived(); render(); }
 });
 let searchTimer;
 document.addEventListener("input", (event) => {
   if (event.target.id === "team-query") {
     state.teamQuery = event.target.value;
+    const start = event.target.selectionStart;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { const start = event.target.selectionStart; render(); $("#team-query").focus(); $("#team-query").setSelectionRange(start, start); }, 200);
+    searchTimer = setTimeout(() => {
+      pendingTeamFocus = start;
+      render();
+      const input = $("#team-query");
+      if (input) { input.focus(); input.setSelectionRange(start, start); pendingTeamFocus = null; }
+    }, 200);
   }
 });
-$("#reset").onclick = () => { state.region = state.period = state.week = ""; state.path = []; $("#region").value = $("#period").value = ""; resetDerived(); render(); };
+$("#reset").onclick = () => { state.region = state.period = state.week = ""; state.path = []; state.remainingPage = 0; state.outstandingPage = 0; $("#region").value = $("#period").value = ""; resetDerived(); render(); };
 $("#theme").onclick = () => { const dark = document.body.classList.toggle("dark"); $("#theme").textContent = dark ? "Light Mode" : "Dark Mode"; localStorage.setItem("rpd-theme-v6", dark ? "dark" : "light"); };
 try { if (localStorage.getItem("rpd-theme-v6") === "dark") $("#theme").click(); } catch {}
 $("#print").onclick = () => window.print();
@@ -506,6 +542,9 @@ $("#login-open").onclick = loginOpen;
 $("#login-close").onclick = () => { $("#password").value = ""; $("#login-dialog").close(); };
 $("#login-form").onsubmit = login;
 $("#logout").onclick = () => {
+  liveReqSeq++;
+  liveLookupSeq++;
+  pendingTeamFocus = null;
   if (window.RPDLive) window.RPDLive.signOut();
   state.payload = null; state.liveProfile = null; state.role = ""; state.view = "overview";
   state.teamQuery = state.korlap = state.teamStatus = state.rosterSelected = state.week = "";
