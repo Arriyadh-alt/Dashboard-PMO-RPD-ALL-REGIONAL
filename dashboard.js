@@ -337,8 +337,22 @@ async function renderLiveView() {
   $("#content").innerHTML = '<section class="panel"><p class="note">Memuat data live dari Supabase…</p></section>';
   try {
     if (state.view === "potential") {
-      const data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: state.region, p_period: state.period, p_week: state.week, p_path: state.path });
-      if (seq !== liveReqSeq) return;
+      let data;
+      if (!state.path.length && !state.period && !state.week && summary && Array.isArray(summary.regions) && summary.regions.length) {
+        const allowed = state.liveProfile && Array.isArray(state.liveProfile.allowed_regions) && state.liveProfile.allowed_regions.length ? new Set(state.liveProfile.allowed_regions) : null;
+        const rows = summary.regions
+          .filter((r) => (!allowed || allowed.has(r.name)) && (!state.region || r.name === state.region))
+          .map((r) => ({ name: r.name, master: r.master || 0, potential: r.potential || 0, canvassed: r.canvassed || 0, interested: r.interested || 0, installed: r.installed || 0, remaining: r.remaining || 0, has_children: true }))
+          .sort((a, b) => (b.remaining - a.remaining) || a.name.localeCompare(b.name));
+        const total = rows.reduce((acc, r) => ({
+          master: acc.master + r.master, potential: acc.potential + r.potential, canvassed: acc.canvassed + r.canvassed,
+          interested: acc.interested + r.interested, installed: acc.installed + r.installed, remaining: acc.remaining + r.remaining
+        }), { master: 0, potential: 0, canvassed: 0, interested: 0, installed: 0, remaining: 0 });
+        data = { rows, total };
+      } else {
+        data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: state.region, p_period: state.period, p_week: state.week, p_path: state.path });
+      }
+      if (seq !== liveReqSeq || !state.liveProfile) return;
       const children = data.rows || [];
       const node = data.total || empty();
       const breadcrumbs = '<div class="crumbs"><button data-path="-1">Seluruh wilayah</button>' + state.path.map((name, i) => '<span>›</span><button data-path="' + i + '">' + esc(name) + "</button>").join("") + "</div>";

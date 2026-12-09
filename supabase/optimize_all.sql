@@ -77,7 +77,7 @@ create policy "master_potensi_auth_read"
     and (select public.can_access_any_detail_view())
     and (
       (select public.my_allowed_regions()) is null
-      or regional = any((select public.my_allowed_regions()))
+      or regional = any(coalesce((select public.my_allowed_regions()), array[]::text[]))
     )
   );
 
@@ -90,7 +90,7 @@ create policy "canvassing_detail_auth_read"
     and (select public.can_access_any_detail_view())
     and (
       (select public.my_allowed_regions()) is null
-      or regional = any((select public.my_allowed_regions()))
+      or regional = any(coalesce((select public.my_allowed_regions()), array[]::text[]))
     )
   );
 
@@ -388,90 +388,147 @@ begin
     raise exception 'Akses ditolak untuk menu Potensi Regional.';
   end if;
 
-  with m_filtered as (
-    select
-      case v_depth
-        when 0 then coalesce(nullif(regional, ''), 'Konflik sumber')
-        when 1 then coalesce(public.norm_area(area_bisnis), 'Area tidak tercatat')
-        when 2 then coalesce(nullif(kelurahan, ''), 'Kelurahan tidak tercatat')
-        when 3 then case when nullif(rw, '') is not null then 'RW ' || rw else 'RW tidak tercatat' end
-        else case when nullif(rt, '') is not null then 'RT ' || rt else 'RT tidak tercatat' end
-      end as grp,
-      count(*)::int as master,
-      count(*) filter (where is_baseline_potential and (is_remaining or is_interested))::int as potential,
-      count(*) filter (where is_baseline_potential and is_interested)::int as matched,
-      count(*) filter (where is_remaining)::int as remaining
-    from public.master_potensi
-    where (coalesce(p_region, '') = '' or regional = p_region)
-      and (v_depth < 1 or coalesce(nullif(regional, ''), 'Konflik sumber') = p_path[1])
-      and (v_depth < 2 or coalesce(public.norm_area(area_bisnis), 'Area tidak tercatat') = p_path[2])
-      and (v_depth < 3 or coalesce(nullif(kelurahan, ''), 'Kelurahan tidak tercatat') = p_path[3])
-      and (v_depth < 4 or (case when nullif(rw, '') is not null then 'RW ' || rw else 'RW tidak tercatat' end) = p_path[4])
-    group by 1
-  ),
-  d_filtered as (
-    select
-      case v_depth
-        when 0 then coalesce(nullif(d.regional, ''), 'Konflik sumber')
-        when 1 then coalesce(public.norm_area(d.area_bisnis), 'Area tidak tercatat')
-        when 2 then coalesce(nullif(d.kelurahan, ''), 'Kelurahan tidak tercatat')
-        when 3 then case when m.pam_id is not null and not m.is_conflict
-                              and m.regional = d.regional
-                              and upper(coalesce(public.norm_area(m.area_bisnis), '')) = upper(coalesce(public.norm_area(d.area_bisnis), ''))
-                              and m.kelurahan = d.kelurahan
-                              and nullif(m.rw, '') is not null
-                         then 'RW ' || m.rw else 'RW tidak tercatat' end
-        else case when m.pam_id is not null and not m.is_conflict
-                       and m.regional = d.regional
-                       and upper(coalesce(public.norm_area(m.area_bisnis), '')) = upper(coalesce(public.norm_area(d.area_bisnis), ''))
-                       and m.kelurahan = d.kelurahan
-                       and nullif(m.rt, '') is not null
-                  then 'RT ' || m.rt else 'RT tidak tercatat' end
-      end as grp,
-      count(*)::int as canvassed,
-      count(*) filter (where upper(btrim(d.minat)) = 'BERMINAT')::int as interested,
-      count(*) filter (where d.tahap = 'Done')::int as installed
-    from public.canvassing_detail d
-    left join public.master_potensi m on v_depth >= 3 and m.pam_id = d.pam_id
-    where (coalesce(p_region, '') = '' or d.regional = p_region)
-      and (coalesce(p_period, '') = '' or to_char(d.survey_date, 'YYYY-MM') = p_period)
-      and (coalesce(p_week, '') = '' or to_char(public.week_monday(d.survey_date), 'YYYY-MM-DD') = p_week)
-      and (v_depth < 1 or coalesce(nullif(d.regional, ''), 'Konflik sumber') = p_path[1])
-      and (v_depth < 2 or coalesce(public.norm_area(d.area_bisnis), 'Area tidak tercatat') = p_path[2])
-      and (v_depth < 3 or coalesce(nullif(d.kelurahan, ''), 'Kelurahan tidak tercatat') = p_path[3])
-      and (v_depth < 4 or (case when m.pam_id is not null and not m.is_conflict
-                                     and m.regional = d.regional
-                                     and upper(coalesce(public.norm_area(m.area_bisnis), '')) = upper(coalesce(public.norm_area(d.area_bisnis), ''))
-                                     and m.kelurahan = d.kelurahan
-                                     and nullif(m.rw, '') is not null
-                                then 'RW ' || m.rw else 'RW tidak tercatat' end) = p_path[4])
-    group by 1
-  ),
-  combined as (
-    select
-      coalesce(m.grp, d.grp) as name,
-      coalesce(m.master, 0) as master,
-      coalesce(m.potential, 0) as potential,
-      coalesce(d.canvassed, 0) as canvassed,
-      coalesce(d.interested, 0) as interested,
-      coalesce(d.installed, 0) as installed,
-      coalesce(m.remaining, 0) as remaining,
-      (v_depth < 4) as has_children
-    from m_filtered m
-    full outer join d_filtered d on d.grp = m.grp
-  )
-  select
-    coalesce(jsonb_agg(to_jsonb(combined) order by remaining desc, name asc), '[]'::jsonb),
-    jsonb_build_object(
-      'master', coalesce(sum(master), 0)::int,
-      'potential', coalesce(sum(potential), 0)::int,
-      'canvassed', coalesce(sum(canvassed), 0)::int,
-      'interested', coalesce(sum(interested), 0)::int,
-      'installed', coalesce(sum(installed), 0)::int,
-      'remaining', coalesce(sum(remaining), 0)::int
+  if v_depth < 3 then
+    with m_filtered as (
+      select
+        case v_depth
+          when 0 then coalesce(nullif(regional, ''), 'Konflik sumber')
+          when 1 then coalesce(public.norm_area(area_bisnis), 'Area tidak tercatat')
+          else coalesce(nullif(kelurahan, ''), 'Kelurahan tidak tercatat')
+        end as grp,
+        count(*)::int as master,
+        count(*) filter (where is_baseline_potential and (is_remaining or is_interested))::int as potential,
+        count(*) filter (where is_baseline_potential and is_interested)::int as matched,
+        count(*) filter (where is_remaining)::int as remaining
+      from public.master_potensi
+      where (coalesce(p_region, '') = '' or regional = p_region)
+        and (v_depth < 1 or coalesce(nullif(regional, ''), 'Konflik sumber') = p_path[1])
+        and (v_depth < 2 or coalesce(public.norm_area(area_bisnis), 'Area tidak tercatat') = p_path[2])
+      group by 1
+    ),
+    d_filtered as (
+      select
+        case v_depth
+          when 0 then coalesce(nullif(d.regional, ''), 'Konflik sumber')
+          when 1 then coalesce(public.norm_area(d.area_bisnis), 'Area tidak tercatat')
+          else coalesce(nullif(d.kelurahan, ''), 'Kelurahan tidak tercatat')
+        end as grp,
+        count(*)::int as canvassed,
+        count(*) filter (where upper(btrim(d.minat)) = 'BERMINAT')::int as interested,
+        count(*) filter (where d.tahap = 'Done')::int as installed
+      from public.canvassing_detail d
+      where (coalesce(p_region, '') = '' or d.regional = p_region)
+        and (coalesce(p_period, '') = '' or to_char(d.survey_date, 'YYYY-MM') = p_period)
+        and (coalesce(p_week, '') = '' or to_char(public.week_monday(d.survey_date), 'YYYY-MM-DD') = p_week)
+        and (v_depth < 1 or coalesce(nullif(d.regional, ''), 'Konflik sumber') = p_path[1])
+        and (v_depth < 2 or coalesce(public.norm_area(d.area_bisnis), 'Area tidak tercatat') = p_path[2])
+      group by 1
+    ),
+    combined as (
+      select
+        coalesce(m.grp, d.grp) as name,
+        coalesce(m.master, 0) as master,
+        coalesce(m.potential, 0) as potential,
+        coalesce(d.canvassed, 0) as canvassed,
+        coalesce(d.interested, 0) as interested,
+        coalesce(d.installed, 0) as installed,
+        coalesce(m.remaining, 0) as remaining,
+        true as has_children
+      from m_filtered m
+      full outer join d_filtered d on d.grp = m.grp
     )
-  into v_rows, v_total
-  from combined;
+    select
+      coalesce(jsonb_agg(to_jsonb(combined) order by remaining desc, name asc), '[]'::jsonb),
+      jsonb_build_object(
+        'master', coalesce(sum(master), 0)::int,
+        'potential', coalesce(sum(potential), 0)::int,
+        'canvassed', coalesce(sum(canvassed), 0)::int,
+        'interested', coalesce(sum(interested), 0)::int,
+        'installed', coalesce(sum(installed), 0)::int,
+        'remaining', coalesce(sum(remaining), 0)::int
+      )
+    into v_rows, v_total
+    from combined;
+  else
+    with m_filtered as (
+      select
+        case v_depth
+          when 3 then case when nullif(rw, '') is not null then 'RW ' || rw else 'RW tidak tercatat' end
+          else case when nullif(rt, '') is not null then 'RT ' || rt else 'RT tidak tercatat' end
+        end as grp,
+        count(*)::int as master,
+        count(*) filter (where is_baseline_potential and (is_remaining or is_interested))::int as potential,
+        count(*) filter (where is_baseline_potential and is_interested)::int as matched,
+        count(*) filter (where is_remaining)::int as remaining
+      from public.master_potensi
+      where (coalesce(p_region, '') = '' or regional = p_region)
+        and coalesce(nullif(regional, ''), 'Konflik sumber') = p_path[1]
+        and coalesce(public.norm_area(area_bisnis), 'Area tidak tercatat') = p_path[2]
+        and coalesce(nullif(kelurahan, ''), 'Kelurahan tidak tercatat') = p_path[3]
+        and (v_depth < 4 or (case when nullif(rw, '') is not null then 'RW ' || rw else 'RW tidak tercatat' end) = p_path[4])
+      group by 1
+    ),
+    d_filtered as (
+      select
+        case v_depth
+          when 3 then case when m.pam_id is not null and not m.is_conflict
+                                and m.regional = d.regional
+                                and upper(coalesce(public.norm_area(m.area_bisnis), '')) = upper(coalesce(public.norm_area(d.area_bisnis), ''))
+                                and m.kelurahan = d.kelurahan
+                                and nullif(m.rw, '') is not null
+                           then 'RW ' || m.rw else 'RW tidak tercatat' end
+          else case when m.pam_id is not null and not m.is_conflict
+                         and m.regional = d.regional
+                         and upper(coalesce(public.norm_area(m.area_bisnis), '')) = upper(coalesce(public.norm_area(d.area_bisnis), ''))
+                         and m.kelurahan = d.kelurahan
+                         and nullif(m.rt, '') is not null
+                    then 'RT ' || m.rt else 'RT tidak tercatat' end
+        end as grp,
+        count(*)::int as canvassed,
+        count(*) filter (where upper(btrim(d.minat)) = 'BERMINAT')::int as interested,
+        count(*) filter (where d.tahap = 'Done')::int as installed
+      from public.canvassing_detail d
+      left join public.master_potensi m on m.pam_id = d.pam_id
+      where (coalesce(p_region, '') = '' or d.regional = p_region)
+        and (coalesce(p_period, '') = '' or to_char(d.survey_date, 'YYYY-MM') = p_period)
+        and (coalesce(p_week, '') = '' or to_char(public.week_monday(d.survey_date), 'YYYY-MM-DD') = p_week)
+        and coalesce(nullif(d.regional, ''), 'Konflik sumber') = p_path[1]
+        and coalesce(public.norm_area(d.area_bisnis), 'Area tidak tercatat') = p_path[2]
+        and coalesce(nullif(d.kelurahan, ''), 'Kelurahan tidak tercatat') = p_path[3]
+        and (v_depth < 4 or (case when m.pam_id is not null and not m.is_conflict
+                                       and m.regional = d.regional
+                                       and upper(coalesce(public.norm_area(m.area_bisnis), '')) = upper(coalesce(public.norm_area(d.area_bisnis), ''))
+                                       and m.kelurahan = d.kelurahan
+                                       and nullif(m.rw, '') is not null
+                                  then 'RW ' || m.rw else 'RW tidak tercatat' end) = p_path[4])
+      group by 1
+    ),
+    combined as (
+      select
+        coalesce(m.grp, d.grp) as name,
+        coalesce(m.master, 0) as master,
+        coalesce(m.potential, 0) as potential,
+        coalesce(d.canvassed, 0) as canvassed,
+        coalesce(d.interested, 0) as interested,
+        coalesce(d.installed, 0) as installed,
+        coalesce(m.remaining, 0) as remaining,
+        (v_depth < 4) as has_children
+      from m_filtered m
+      full outer join d_filtered d on d.grp = m.grp
+    )
+    select
+      coalesce(jsonb_agg(to_jsonb(combined) order by remaining desc, name asc), '[]'::jsonb),
+      jsonb_build_object(
+        'master', coalesce(sum(master), 0)::int,
+        'potential', coalesce(sum(potential), 0)::int,
+        'canvassed', coalesce(sum(canvassed), 0)::int,
+        'interested', coalesce(sum(interested), 0)::int,
+        'installed', coalesce(sum(installed), 0)::int,
+        'remaining', coalesce(sum(remaining), 0)::int
+      )
+    into v_rows, v_total
+    from combined;
+  end if;
 
   return jsonb_build_object('rows', v_rows, 'total', v_total);
 end;
