@@ -27,18 +27,19 @@
   }
 
   async function refreshSession() {
-    if (!session || !session.refreshToken) return false;
+    const activeSession = session;
+    if (!activeSession || !activeSession.refreshToken) return false;
     const c = cfg();
     const res = await fetch(c.url.replace(/\/$/, "") + "/auth/v1/token?grant_type=refresh_token", {
       method: "POST",
       headers: { apikey: c.anonKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: session.refreshToken }),
+      body: JSON.stringify({ refresh_token: activeSession.refreshToken }),
     });
-    if (!res.ok) return false;
+    if (!res.ok || session !== activeSession) return false;
     const data = await res.json();
-    if (!data || !data.access_token) return false;
-    session.accessToken = data.access_token;
-    if (data.refresh_token) session.refreshToken = data.refresh_token;
+    if (!data || !data.access_token || session !== activeSession) return false;
+    activeSession.accessToken = data.access_token;
+    if (data.refresh_token) activeSession.refreshToken = data.refresh_token;
     return true;
   }
 
