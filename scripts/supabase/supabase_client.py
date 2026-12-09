@@ -105,6 +105,29 @@ class SupabaseAdmin:
                 print(f"  [{label}] {sent:,} / {total:,} rows upserted", flush=True)
         return sent
 
+    def delete_by_ids(
+        self,
+        table: str,
+        id_col: str,
+        ids: List[str],
+        batch_size: int = 200,
+        label: str = "",
+    ) -> int:
+        total = len(ids)
+        if not total:
+            return 0
+        deleted = 0
+        headers = {"Prefer": "return=minimal"}
+        for i in range(0, total, batch_size):
+            chunk = ids[i : i + batch_size]
+            in_expr = "(" + ",".join(chunk) + ")"
+            q = urllib.parse.urlencode({id_col: f"in.{in_expr}"})
+            self._request("DELETE", f"/rest/v1/{table}?{q}", extra_headers=headers)
+            deleted += len(chunk)
+            if label and (deleted % (batch_size * 10) == 0 or deleted == total):
+                print(f"  [{label}] {deleted:,} / {total:,} obsolete rows deleted", flush=True)
+        return deleted
+
     def rpc(self, fn_name: str, params: Optional[Dict[str, Any]] = None) -> Any:
         return self._request("POST", f"/rest/v1/rpc/{fn_name}", body=params or {})
 

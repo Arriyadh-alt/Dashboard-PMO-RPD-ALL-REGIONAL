@@ -22,10 +22,11 @@ from xlsx_stream import (
 )
 
 
-def default_cache_path() -> Path:
+def default_cache_path(supabase_url: str = "") -> Path:
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / ".rpd-supabase-sync"
     base.mkdir(parents=True, exist_ok=True)
-    return base / "detail_hashes.json"
+    suffix = hashlib.sha256(supabase_url.strip().lower().encode("utf-8")).hexdigest()[:12] if supabase_url else "default"
+    return base / f"detail_hashes_{suffix}.json"
 
 
 def find_latest_report_rpd() -> Optional[Path]:
@@ -123,7 +124,8 @@ def main() -> None:
     print(f"Source workbook: {wb_path}", flush=True)
     records = parse_detail_sheet(wb_path)
 
-    cache_file = default_cache_path()
+    sb = None if args.dry_run else SupabaseAdmin()
+    cache_file = default_cache_path(sb.url if sb else os.environ.get("SUPABASE_URL", ""))
     prev_hashes: Dict[str, str] = {}
     if not args.full and cache_file.exists():
         try:
@@ -134,15 +136,19 @@ def main() -> None:
     changed: List[Dict[str, Any]] = [
         rec for pid, rec in records.items() if prev_hashes.get(pid) != rec["row_hash"]
     ]
-    print(f"  Delta detected: {len(changed):,} new/changed PAM IDs (out of {len(records):,}).", flush=True)
+    removed: List[str] = [pid for pid in prev_hashes if pid not in records] if prev_hashes else []
+    print(f"  Delta detected: {len(changed):,} new/changed, {len(removed):,} removed PAM IDs (out of {len(records):,}).", flush=True)
 
     if args.dry_run:
         print("Dry-run complete. Nothing uploaded.")
         return
 
-    sb = SupabaseAdmin()
+    assert sb is not None
     if changed:
         sb.upsert_batches("canvassing_detail", changed, on_conflict="pam_id", batch_size=args.batch_size, label="canvassing_detail")
+    if removed:
+        sb.delete_by_ids("canvassing_detail", "pam_id", removed, label="canvassing_detail")
+    if changed or removed:
         sb.upsert_batches(
             "sync_metadata",
             [{"id": 1, "source_name": wb_path.name}],
