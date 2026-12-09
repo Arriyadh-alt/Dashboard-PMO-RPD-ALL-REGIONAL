@@ -368,7 +368,8 @@ async function renderLiveView() {
         }), { master: 0, potential: 0, canvassed: 0, interested: 0, installed: 0, remaining: 0 });
         data = { rows, total };
       } else {
-        data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: state.region, p_period: state.period, p_week: state.week, p_path: state.path });
+        const effRegion = state.region || (state.path[0] && state.path[0] !== "Konflik sumber" ? state.path[0] : "");
+        data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: effRegion, p_period: state.period, p_week: state.week, p_path: state.path });
       }
       if (seq !== liveReqSeq || !state.liveProfile) return;
       const children = data.rows || [];
@@ -379,12 +380,13 @@ async function renderLiveView() {
       const table = '<div class="table-wrap" tabindex="0"><table class="field-table"><thead><tr><th>' + ["Regional", "Area bisnis", "Kelurahan", "RW", "RT"][state.path.length] + "</th>" + columns.map((c) => '<th class="num">' + c + "</th>").join("") + "</tr></thead><tbody>" + children.map((row) => '<tr><td>' + (row.has_children ? '<button class="table-link" data-drill="' + esc(row.name) + '">' + esc(row.name) + " ›</button>" : esc(row.name)) + "</td>" + keys.map((key) => key === "remaining" && row[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify([...state.path, row.name])) + '">' + fmt(row[key]) + '</button></td>' : n(row[key])).join("") + "</tr>").join("") + "</tbody><tfoot><tr><td>Total cakupan</td>" + keys.map((key) => key === "remaining" && node[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify(state.path)) + '">' + fmt(node[key]) + '</button></td>' : n(node[key])).join("") + "</tr></tfoot></table></div>";
       $("#content").innerHTML = panel("Potensi sampai tingkat RT", "Live Supabase · Regional → Area Bisnis → Kelurahan → RW → RT.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>')) + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div>');
     } else if (state.view === "locations") {
-      let data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+      const effLocRegion = state.region || (state.remainingPath[0] && state.remainingPath[0] !== "Konflik sumber" ? state.remainingPath[0] : "");
+      let data = await window.RPDLive.rpc("get_remaining_locations", { p_region: effLocRegion, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
       if (seq !== liveReqSeq || !state.liveProfile) return;
       const pages = Math.max(1, Math.ceil((data.totalFiltered || 0) / 50));
       if (state.remainingPage >= pages) {
         state.remainingPage = pages - 1;
-        data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+        data = await window.RPDLive.rpc("get_remaining_locations", { p_region: effLocRegion, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
         if (seq !== liveReqSeq || !state.liveProfile) return;
       }
       const shown = data.rows || [];
