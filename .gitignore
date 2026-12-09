@@ -1,0 +1,9 @@
+.env.supabase
+*.env
+*.xlsx
+*.xlsm
+*.sqlite
+*.db
+__pycache__/
+*.pyc
+.rpd-supabase-sync/

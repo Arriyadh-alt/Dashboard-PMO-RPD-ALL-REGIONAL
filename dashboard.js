@@ -5,7 +5,8 @@ const pct = (a, b) => b ? (100 * a / b).toLocaleString("id-ID", { maximumFractio
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pam = (value) => /^\d{1,9}$/.test(String(value).trim()) && Number(value) > 0 ? String(value).trim().padStart(9, "0") : "";
 const norm = (value) => String(value || "").trim().toUpperCase().replace(/\s+/g, " ");
-const state = { view: "overview", region: "", period: "", interval: "monthly", role: "", payload: null, path: [], teamQuery: "", korlap: "", history: false, remainingPath: [], remainingPage: 0, remainingQuery: "", teamStatus: "", rosterSelected: "", week: "", outstandingPage: 0 };
+const state = { view: "overview", region: "", period: "", interval: "monthly", role: "", payload: null, liveProfile: null, path: [], teamQuery: "", korlap: "", history: false, remainingPath: [], remainingPage: 0, remainingQuery: "", teamStatus: "", rosterSelected: "", week: "", outstandingPage: 0 };
+let liveReqSeq = 0;
 let summary;
 let surveyIndex = new Map();
 let masterIndex = new Map();
@@ -269,11 +270,14 @@ function method() {
 }
 function render() {
   if (!summary) return;
-  const surveyorViews = new Set(["overview", "atlas", "potential", "locations", "lookup"]);
-  const restrictedSurveyor = state.role === "Surveyor";
-  if (restrictedSurveyor && !surveyorViews.has(state.view)) state.view = "overview";
+  const allowedViews = state.liveProfile && Array.isArray(state.liveProfile.allowed_views)
+    ? new Set(state.liveProfile.allowed_views)
+    : state.role === "Surveyor"
+      ? new Set(["overview", "atlas", "potential", "locations", "lookup"])
+      : null;
+  if (allowedViews && !allowedViews.has(state.view)) state.view = "overview";
   document.querySelectorAll("nav button").forEach((button) => {
-    button.hidden = restrictedSurveyor && !surveyorViews.has(button.dataset.view);
+    button.hidden = Boolean(allowedViews && !allowedViews.has(button.dataset.view));
     button.classList.toggle("active", button.dataset.view === state.view);
   });
   const titles = { overview: "Monitoring Kinerja RPD All Regional", atlas: "Peta Regional", locations: "Alamat Sisa Potensi", potential: "Potensi Regional", team: "Produktifitas Surveyor", outstanding: "Outstanding", lookup: "Cek Norek/Nomen", method: "Data Details" };
@@ -281,10 +285,97 @@ function render() {
   $("#page-subtitle").textContent = "Monitoring produktivitas pemberkasan dan surveyor · seluruh regional Jakarta";
   $("#scope-tag").textContent = (state.region ? "Regional " + state.region : "Seluruh DKI Jakarta") + (state.period ? " · " + state.period : "");
   $("#feedback").textContent = "Survei sampai " + summary.surveyThrough + " · " + (state.period ? "Tahapan pada kohor survei " + state.period + ". Potensi memakai seluruh periode." : "Seluruh periode survei. Tahapan mengikuti tarikan terbaru.") + (state.week ? " Detail kinerja difilter ke minggu " + state.week + "." : "");
-  const locked = ["locations", "potential", "team", "outstanding", "lookup"].includes(state.view) && !state.payload;
-  $("#content").innerHTML = locked ? '<section class="panel lock-panel"><p class="eyebrow">AKSES DETAIL</p><h2>Login untuk melihat rincian</h2><p class="subtitle">Akun dashboard membuka rincian potensi wilayah, surveyor, dan pengecekan PAM ID.</p><button class="primary" data-login>Login ke dashboard</button></section>' : ({ overview, locations: remainingLocations, atlas: () => kpis(metrics()) + atlas() + potentialBridge() + regionalTable(), potential, team, outstanding, lookup, method }[state.view])();
+  const locked = ["locations", "potential", "team", "outstanding", "lookup"].includes(state.view) && !state.payload && !state.liveProfile;
+  if (locked) {
+    $("#content").innerHTML = '<section class="panel lock-panel"><p class="eyebrow">AKSES DETAIL</p><h2>Login untuk melihat rincian</h2><p class="subtitle">Akun dashboard membuka rincian potensi wilayah, surveyor, dan pengecekan PAM ID.</p><button class="primary" data-login>Login ke dashboard</button></section>';
+  } else if (state.liveProfile && ["locations", "potential", "team", "outstanding"].includes(state.view)) {
+    renderLiveView();
+  } else {
+    $("#content").innerHTML = ({ overview, locations: remainingLocations, atlas: () => kpis(metrics()) + atlas() + potentialBridge() + regionalTable(), potential, team, outstanding, lookup, method }[state.view])();
+  }
   $("#interval-label").hidden = state.view !== "overview";
   $("#period").disabled = state.view === "lookup" || state.view === "locations" || state.view === "method";
+}
+function liveDetailCard(item) {
+  const id = item.pam_id;
+  const s = item.survey;
+  const m = item.master;
+  if (!s && !m) return '<article class="record"><h2>' + esc(id) + '</h2><p class="subtitle">Tidak ditemukan pada Update maupun master terbaru.</p></article>';
+  const interested = s && norm(s.minat) === "BERMINAT";
+  const remaining = m && Boolean(m.is_remaining);
+  const row = (label, value) => "<dt>" + esc(label) + "</dt><dd>" + esc(value || "Tidak tercatat") + "</dd>";
+  const surveyPart = s ? '<div><h3>Hasil canvassing</h3><dl>' + row("Minat", s.minat) + row("Tahap", s.tahap) + row("Tanggal survei", s.survey_date) + row("Surveyor", s.surveyor) + row("Regional / area", s.regional + " / " + s.area_bisnis) + row("Kelurahan", s.kelurahan) + row("Tanggal Assign FA", s.tgl_assign_fa) + row("Tanggal terpasang", s.tgl_terpasang) + row("Status berkas", s.status_berkas) + row("Kendala", s.flag_kendala) + row("Alasan belum lengkap", s.alasan_tidak_lengkap) + row("Flag ilegal", s.flag_illegal) + row("Catatan lapangan", s.catatan_lapangan) + row("Baris sheet Detail", s.source_row) + "</dl></div>" : '<div><h3>Hasil canvassing</h3><p class="subtitle">PAM ID ini belum ditemukan pada sheet Detail.</p></div>';
+  const loc = (lat, lng) => (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -6.6 || lat > -5.8 || lng < 106.4 || lng > 107.2) ? '<span class="note">Koordinat belum valid / belum tersedia</span>' : '<a class="maps-link" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lat + "," + lng) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Buka Google Maps</a><small class="coordinate-note">' + esc(lat) + ", " + esc(lng) + "</small>";
+  let masterPart = m ? '<div><h3>Master potensi</h3><dl>' + row("Hasil layering terbaru", m.layer_result) + row("AP sumber sebelum layering", m.ap_original) + row("FINAL FLAG Update Arriyadh", m.final_flag_arriyadh || "Tidak ditemukan") + row("Sisa potensi", remaining ? "Ya — calon tindak lanjut, kelayakan belum dipastikan" : interested && norm(m.final_flag_arriyadh) === "POTENSI" ? "Dikeluarkan — sudah Berminat di Update" : "Tidak masuk POTENSI tersisa") + row("Regional / area", m.regional + " / " + m.area_bisnis) + row("Kelurahan", m.kelurahan) + row("RW / RT", (m.rw || "Tidak tercatat") + " / " + (m.rt || "Tidak tercatat")) + row("Tarif", m.tarif) + row("Kategori suplai", m.supply_category) + row("Baris master", m.source_row) + row("Alamat", m.address || "Belum tercatat") + "<dt>Lokasi</dt><dd>" + loc(m.lat, m.lng) + "</dd></dl></div>" : '<div><h3>Master potensi</h3><p class="subtitle">PAM ID tidak ada di master utama. Berminat tetap dihitung dalam kinerja Update dan tidak mengurangi stok master.</p></div>';
+  if (m && m.is_conflict && Array.isArray(m.conflict_rows)) {
+    masterPart = '<div><h3>Konflik antarbaris master</h3><p class="subtitle">Satu ID memiliki beberapa wilayah atau kategori.</p>' + m.conflict_rows.map((r) => "<p>Baris " + esc(r.row) + " · " + esc(r.regional + " / " + r.area_bisnis + " / " + r.kelurahan) + " · " + esc(r.ap_original) + "</p>").join("") + "</div>";
+  }
+  const fakeMasterArr = m ? [m.pam_id, m.regional, m.area_bisnis, m.kelurahan, m.rw, m.rt, m.layer_result, m.tarif, m.supply_category, "", "", m.source_row, m.ap_original, m.final_flag_arriyadh, m.is_remaining ? 1 : 0, m.address, m.lat, m.lng, "", m.tunggakan, m.denda_keterlambatan, m.total_tunggakan, m.denda_illegal] : null;
+  return '<article class="record"><h2>' + esc(id) + '</h2><div class="record-grid">' + surveyPart + masterPart + "</div>" + arrearsPanel(fakeMasterArr) + "</article>";
+}
+async function renderLiveLookup(ids) {
+  const box = $("#pam-results");
+  if (!box) return;
+  box.innerHTML = '<p class="note">Mencari ' + fmt(ids.length) + ' PAM ID secara live…</p>';
+  try {
+    const items = await window.RPDLive.rpc("lookup_pam_ids", { p_ids: ids });
+    box.innerHTML = items.length ? items.map(liveDetailCard).join("") : '<p class="empty">Tidak ditemukan.</p>';
+  } catch (err) {
+    box.innerHTML = '<p class="empty">' + esc(err.message) + "</p>";
+  }
+}
+async function renderLiveView() {
+  const seq = ++liveReqSeq;
+  $("#content").innerHTML = '<section class="panel"><p class="note">Memuat data live dari Supabase…</p></section>';
+  try {
+    if (state.view === "potential") {
+      const data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: state.region, p_period: state.period, p_week: state.week, p_path: state.path });
+      if (seq !== liveReqSeq) return;
+      const children = data.rows || [];
+      const node = data.total || empty();
+      const breadcrumbs = '<div class="crumbs"><button data-path="-1">Seluruh wilayah</button>' + state.path.map((name, i) => '<span>›</span><button data-path="' + i + '">' + esc(name) + "</button>").join("") + "</div>";
+      const columns = ["Potensi Awal", "Potensi Terupdate", "Canvassing", "Berminat", "Terpasang", "Sisa Potensi"];
+      const keys = ["master", "potential", "canvassed", "interested", "installed", "remaining"];
+      const table = '<div class="table-wrap" tabindex="0"><table class="field-table"><thead><tr><th>' + ["Regional", "Area bisnis", "Kelurahan", "RW", "RT"][state.path.length] + "</th>" + columns.map((c) => '<th class="num">' + c + "</th>").join("") + "</tr></thead><tbody>" + children.map((row) => '<tr><td>' + (row.has_children ? '<button class="table-link" data-drill="' + esc(row.name) + '">' + esc(row.name) + " ›</button>" : esc(row.name)) + "</td>" + keys.map((key) => key === "remaining" && row[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify([...state.path, row.name])) + '">' + fmt(row[key]) + '</button></td>' : n(row[key])).join("") + "</tr>").join("") + "</tbody><tfoot><tr><td>Total cakupan</td>" + keys.map((key) => key === "remaining" && node[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify(state.path)) + '">' + fmt(node[key]) + '</button></td>' : n(node[key])).join("") + "</tr></tfoot></table></div>";
+      $("#content").innerHTML = panel("Potensi sampai tingkat RT", "Live Supabase · Regional → Area Bisnis → Kelurahan → RW → RT.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>')) + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div>');
+    } else if (state.view === "locations") {
+      const data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+      if (seq !== liveReqSeq) return;
+      const pages = Math.max(1, Math.ceil((data.totalFiltered || 0) / 50));
+      const shown = data.rows || [];
+      const loc = (lat, lng) => (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -6.6 || lat > -5.8 || lng < 106.4 || lng > 107.2) ? '<span class="note">Koordinat belum valid / belum tersedia</span>' : '<a class="maps-link" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lat + "," + lng) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Buka Google Maps</a><small class="coordinate-note">' + esc(lat) + ", " + esc(lng) + "</small>";
+      const controls = '<div class="toolbar"><button data-view="potential">Kembali ke potensi wilayah</button><label class="wide">Cari PAM ID atau alamat<input id="remaining-query" value="' + esc(state.remainingQuery) + '" placeholder="Ketik lalu tekan Enter"></label></div>';
+      const pagination = '<div class="pagination"><span>' + fmt(data.totalFiltered) + ' hasil · halaman ' + fmt(state.remainingPage + 1) + ' / ' + fmt(pages) + '</span><button data-remaining-page="' + (state.remainingPage - 1) + '" ' + (!state.remainingPage ? 'disabled' : '') + '>Sebelumnya</button><button data-remaining-page="' + (state.remainingPage + 1) + '" ' + (state.remainingPage >= pages - 1 ? 'disabled' : '') + '>Berikutnya</button></div>';
+      const table = '<div class="table-wrap"><table class="locations-table"><thead><tr><th>PAM ID</th><th>Alamat master</th><th>Wilayah</th><th>Hasil terakhir</th><th>Lokasi</th></tr></thead><tbody>' + shown.map((m) => '<tr><td><button class="table-link" data-pam="' + esc(m.pam_id) + '">' + esc(m.pam_id) + '</button></td><td>' + esc(m.address || 'Alamat belum tercatat') + '</td><td>' + esc(m.kelurahan) + '<br><small>RW ' + esc(m.rw || '—') + ' / RT ' + esc(m.rt || '—') + ' · ' + esc(m.area_bisnis) + '</small></td><td>' + esc(m.layer_result) + '</td><td>' + loc(m.lat, m.lng) + '</td></tr>').join("") + '</tbody></table></div>';
+      $("#content").innerHTML = panel("Alamat Sisa Potensi", state.remainingPath.join(" / ") || state.region || "Seluruh DKI Jakarta", controls + '<p class="note">' + fmt(data.totalScope) + ' PAM ID unik pada cakupan ini (live Supabase).</p>' + pagination + (shown.length ? table : '<p class="empty">Tidak ada data yang sesuai.</p>') + pagination);
+    } else if (state.view === "team") {
+      const data = await window.RPDLive.rpc("get_surveyor_productivity", { p_region: state.region, p_period: state.period, p_week: state.week, p_history: state.history, p_korlap: state.korlap, p_status: state.teamStatus, p_query: state.teamQuery });
+      if (seq !== liveReqSeq) return;
+      const people = data.rows || [];
+      const options = (values, selected) => (values || []).map((v) => '<option ' + (v === selected ? "selected" : "") + ' value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+      const controls = '<div class="toolbar"><label class="wide">Cari surveyor<input id="team-query" value="' + esc(state.teamQuery) + '" placeholder="Nama surveyor"></label><label>Koordinator<select id="korlap"><option value="">Semua koordinator</option>' + options(data.korlaps, state.korlap) + '</select></label><label>Status roster<select id="team-status"><option value="">Semua status</option>' + options(data.statuses, state.teamStatus) + '</select></label><label>Minggu survei<select id="team-week"><option value="">Semua minggu</option>' + options(data.weeks, state.week) + '</select></label><button id="history-toggle">' + (state.history ? "Lihat roster saat ini" : "Lihat nama historis") + "</button></div>";
+      const table = '<div class="table-wrap"><table><thead><tr>' + ["Surveyor", "Koordinator", "Status", "Canvassing", "Berminat", "Terpasang", "Rasio pasang", "Hari teramati", "Survei / hari", "Berminat / hari"].map((v, i) => '<th class="' + (i > 2 ? "num" : "") + '">' + v + "</th>").join("") + "</tr></thead><tbody>" + people.map((row) => '<tr><td><button class="table-link" data-surveyor="' + esc(row.name) + '">' + esc(row.name) + "</button></td><td>" + esc(row.korlap) + "</td><td>" + esc(row.status) + "</td>" + n(row.visits) + n(row.interest) + n(row.installed) + '<td class="num">' + pct(row.installed, row.interest) + "</td>" + n(row.days) + '<td class="num">' + (row.days ? (row.visits / row.days).toFixed(1) : "—") + '</td><td class="num">' + (row.days ? (row.interest / row.days).toFixed(1) : "—") + "</td></tr>").join("") + "</tbody></table></div>";
+      let weekly = "";
+      if (state.rosterSelected) {
+        const wRows = await window.RPDLive.rpc("get_surveyor_weekly", { p_surveyor: state.rosterSelected, p_region: state.region, p_period: state.period, p_week: state.week });
+        if (seq !== liveReqSeq) return;
+        weekly = panel("Produktivitas mingguan · " + state.rosterSelected, "Sebaran kelurahan berdasarkan tanggal survei.", '<div class="table-wrap"><table><thead><tr><th>Awal minggu</th><th>Kelurahan</th><th class="num">Canvassing</th><th class="num">Berminat</th><th class="num">Terpasang</th></tr></thead><tbody>' + (wRows || []).map((g) => "<tr><td>" + esc(g.week) + "</td><td>" + esc(g.village) + "</td>" + n(g.canvassed) + n(g.interested) + n(g.installed) + "</tr>").join("") + "</tbody></table></div>");
+      }
+      $("#content").innerHTML = panel("Pencapaian surveyor", (state.history ? "Nama historis di luar daftar terbaru." : fmt(data.rosterCount) + " surveyor pada daftar aktif. Klik nama untuk melihat sebaran minggu dan kelurahan."), controls + table) + weekly;
+    } else if (state.view === "outstanding") {
+      const data = await window.RPDLive.rpc("get_outstanding", { p_region: state.region, p_period: state.period, p_week: state.week, p_page: state.outstandingPage, p_page_size: 50 });
+      if (seq !== liveReqSeq) return;
+      const total = data.total || 0;
+      const reasonTable = '<div class="table-wrap"><table><thead><tr><th>Keterangan sumber</th><th class="num">Jumlah</th></tr></thead><tbody>' + (data.reasons || []).map((r) => '<tr><td>' + esc(r.label) + '</td>' + n(r.count) + '</tr>').join("") + '<tr><td><strong>Total Outstanding</strong></td>' + n(total) + '</tr></tbody></table></div>';
+      const visible = data.rows || [];
+      const table = '<div class="table-wrap"><table><thead><tr><th>PAM ID</th><th>Regional</th><th>Area bisnis</th><th>Kelurahan</th><th>Surveyor</th><th>Status berkas</th><th>Kendala</th></tr></thead><tbody>' + visible.map((row) => '<tr><td><button class="table-link" data-pam="' + esc(row.pam_id) + '">' + esc(row.pam_id) + '</button></td><td>' + esc(row.regional) + '</td><td>' + esc(row.area_bisnis) + '</td><td>' + esc(row.kelurahan) + '</td><td>' + esc(row.surveyor) + '</td><td>' + esc(row.status_berkas) + '</td><td>' + esc(row.kendala) + '</td></tr>').join("") + '</tbody></table></div>';
+      const pagination = '<div class="toolbar"><p class="note">Halaman ' + (state.outstandingPage + 1) + ' dari ' + Math.max(1, Math.ceil(total / 50)) + ' · ' + fmt(total) + ' PAM ID</p><button data-outstanding-page="' + (state.outstandingPage - 1) + '" ' + (state.outstandingPage === 0 ? "disabled" : "") + '>Sebelumnya</button><button data-outstanding-page="' + (state.outstandingPage + 1) + '" ' + ((state.outstandingPage + 1) * 50 >= total ? "disabled" : "") + '>Berikutnya</button></div>';
+      $("#content").innerHTML = panel("Penjabaran Outstanding", "Live Supabase · status Outstanding terkini.", reasonTable) + panel("Daftar berkas Outstanding", "Klik PAM ID untuk memeriksa hasil Update dan master.", pagination + table);
+    }
+  } catch (err) {
+    if (seq !== liveReqSeq) return;
+    $("#content").innerHTML = '<section class="panel"><p class="empty">' + esc(err.message) + "</p></section>";
+  }
 }
 function resetDerived() { fieldRoot = null;  }
 function loginOpen() { $("#login-status").textContent = ""; $("#login-dialog").showModal(); $("#account").focus(); }
@@ -316,21 +407,49 @@ async function decryptEnvelope(account, password) {
   if (data.schema !== 6 || data.version !== summary.version) throw new Error("Versi data belum cocok. Muat ulang halaman.");
   return { data, role: wrapper.r === "a" ? "Administrator" : wrapper.n || "Pengguna" };
 }
+function syncRegionOptions() {
+  if (!summary) return;
+  const allowed = state.liveProfile && Array.isArray(state.liveProfile.allowed_regions) && state.liveProfile.allowed_regions.length
+    ? new Set(state.liveProfile.allowed_regions) : null;
+  const list = summary.regions.filter((row) => !allowed || allowed.has(row.name));
+  $("#region").innerHTML = (allowed && list.length === 1 ? "" : '<option value="">Semua regional</option>') +
+    list.map((row) => '<option value="' + esc(row.name) + '">Regional ' + esc(row.name) + "</option>").join("");
+  if (allowed && list.length === 1) {
+    state.region = list[0].name;
+    $("#region").value = state.region;
+  } else if (allowed && state.region && !allowed.has(state.region)) {
+    state.region = "";
+    $("#region").value = "";
+  }
+}
 async function login(event) {
   event.preventDefault();
   if (!summary) { $("#login-status").textContent = "Summary masih dimuat. Coba masuk setelah pemuatan selesai."; return; }
   $("#login-submit").disabled = true;
-  $("#login-status").textContent = "Mendekripsi data detail di perangkat ini…";
+  const useLive = window.RPDLive && window.RPDLive.isEnabled();
+  $("#login-status").textContent = useLive ? "Memverifikasi akun ke Supabase…" : "Mendekripsi data detail di perangkat ini…";
   try {
-    const result = await decryptEnvelope($("#account").value, $("#password").value);
-    state.payload = result.data; state.role = result.role;
-    surveyIndex = new Map(state.payload.survey.map((row) => [row[0], row]));
-    masterIndex = new Map(state.payload.master.map((row) => [row[0], row]));
-    $("#login-dialog").close(); $("#password").value = "";
-    $("#login-open").hidden = true; $("#logout").hidden = false;
-    $("#access-label").textContent = result.role;
-    $("#access-description").textContent = result.role === "Surveyor" ? "Akses lihat Summary, Peta Regional, Potensi Regional, dan Cek Norek/Nomen." : "Detail potensi, surveyor, dan PAM ID tersedia pada sesi ini.";
-    resetDerived(); render();
+    if (useLive) {
+      const profile = await window.RPDLive.signIn($("#account").value, $("#password").value);
+      state.liveProfile = profile;
+      state.role = profile.role;
+      syncRegionOptions();
+      $("#login-dialog").close(); $("#password").value = "";
+      $("#login-open").hidden = true; $("#logout").hidden = false;
+      $("#access-label").textContent = profile.display_name || profile.role;
+      $("#access-description").textContent = (profile.role === "Surveyor" ? "Akses lihat Summary, Peta Regional, Potensi Regional, dan Cek Norek/Nomen." : "Detail live Supabase tersedia sesuai hak akses akun.") + (profile.allowed_regions && profile.allowed_regions.length ? " Regional: " + profile.allowed_regions.join(", ") + "." : "");
+      resetDerived(); render();
+    } else {
+      const result = await decryptEnvelope($("#account").value, $("#password").value);
+      state.payload = result.data; state.role = result.role;
+      surveyIndex = new Map(state.payload.survey.map((row) => [row[0], row]));
+      masterIndex = new Map(state.payload.master.map((row) => [row[0], row]));
+      $("#login-dialog").close(); $("#password").value = "";
+      $("#login-open").hidden = true; $("#logout").hidden = false;
+      $("#access-label").textContent = result.role;
+      $("#access-description").textContent = result.role === "Surveyor" ? "Akses lihat Summary, Peta Regional, Potensi Regional, dan Cek Norek/Nomen." : "Detail potensi, surveyor, dan PAM ID tersedia pada sesi ini.";
+      resetDerived(); render();
+    }
   } catch (error) { $("#login-status").textContent = error.message; }
   finally { $("#login-submit").disabled = false; }
 }
@@ -351,12 +470,16 @@ document.addEventListener("click", (event) => {
   if (button.dataset.pam) {
     state.view = "lookup"; render();
     $("#pam-query").value = button.dataset.pam;
-    $("#pam-results").innerHTML = detailCard(button.dataset.pam);
+    if (state.liveProfile) { renderLiveLookup([button.dataset.pam]); }
+    else { $("#pam-results").innerHTML = detailCard(button.dataset.pam); }
   }
   if (button.id === "pam-search") {
     const tokens = $("#pam-query").value.trim().split(/[\s,;]+/).filter(Boolean);
     const ids = [...new Set(tokens.map(pam).filter(Boolean))];
-    $("#pam-results").innerHTML = !ids.length ? '<p class="empty">Loginkan PAM ID berupa angka.</p>' : ids.length > 100 ? '<p class="empty">Maksimal 100 PAM ID untuk sekali pengecekan.</p>' : ids.map(detailCard).join("");
+    if (!ids.length) { $("#pam-results").innerHTML = '<p class="empty">Loginkan PAM ID berupa angka.</p>'; }
+    else if (ids.length > 100) { $("#pam-results").innerHTML = '<p class="empty">Maksimal 100 PAM ID untuk sekali pengecekan.</p>'; }
+    else if (state.liveProfile) { renderLiveLookup(ids); }
+    else { $("#pam-results").innerHTML = ids.map(detailCard).join(""); }
   }
 });
 document.addEventListener("change", (event) => {
@@ -383,10 +506,11 @@ $("#login-open").onclick = loginOpen;
 $("#login-close").onclick = () => { $("#password").value = ""; $("#login-dialog").close(); };
 $("#login-form").onsubmit = login;
 $("#logout").onclick = () => {
-  state.payload = null; state.role = ""; state.view = "overview";
+  if (window.RPDLive) window.RPDLive.signOut();
+  state.payload = null; state.liveProfile = null; state.role = ""; state.view = "overview";
   state.teamQuery = state.korlap = state.teamStatus = state.rosterSelected = state.week = "";
   state.path = []; state.remainingPath=[];state.remainingQuery="";state.remainingPage=0; state.history = false;
-  surveyIndex.clear(); masterIndex.clear(); resetDerived();
+  surveyIndex.clear(); masterIndex.clear(); syncRegionOptions(); resetDerived();
   $("#login-open").hidden = false; $("#logout").hidden = true;
   $("#access-label").textContent = "Summary";
   $("#access-description").textContent = "Login untuk melihat wilayah, surveyor, dan hasil pengecekan PAM ID.";
@@ -394,10 +518,15 @@ $("#logout").onclick = () => {
 };
 (async () => {
   try {
-    const response = await fetch("public-summary.json", { cache: "no-store" });
-    if (!response.ok) throw new Error("Summary belum dapat dimuat.");
-    summary = await response.json();
-    for (const row of summary.regions) $("#region").insertAdjacentHTML("beforeend", '<option value="' + esc(row.name) + '">Regional ' + esc(row.name) + "</option>");
+    if (window.RPDLive && window.RPDLive.isEnabled()) {
+      try { summary = await window.RPDLive.fetchPublicSummary(); } catch {}
+    }
+    if (!summary) {
+      const response = await fetch("public-summary.json", { cache: "no-store" });
+      if (!response.ok) throw new Error("Summary belum dapat dimuat.");
+      summary = await response.json();
+    }
+    syncRegionOptions();
     const periods = [...new Set(summary.monthly.map((row) => row.name))].filter((x) => /^\d{4}-\d{2}$/.test(x)).sort().reverse();
     for (const month of periods) $("#period").insertAdjacentHTML("beforeend", '<option value="' + month + '">' + month + "</option>");
     $("#source-date").textContent = "Survei sampai " + summary.surveyThrough;
