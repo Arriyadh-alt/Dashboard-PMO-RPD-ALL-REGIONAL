@@ -337,8 +337,41 @@ async function renderLiveView() {
   $("#content").innerHTML = '<section class="panel"><p class="note">Memuat data live dari Supabase…</p></section>';
   try {
     if (state.view === "potential") {
-      const data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: state.region, p_period: state.period, p_week: state.week, p_path: state.path });
-      if (seq !== liveReqSeq) return;
+      let data;
+      if (!state.path.length && !state.period && !state.week && summary && Array.isArray(summary.regions) && summary.regions.length) {
+        const allowed = state.liveProfile && Array.isArray(state.liveProfile.allowed_regions) && state.liveProfile.allowed_regions.length ? new Set(state.liveProfile.allowed_regions) : null;
+        const rows = summary.regions
+          .filter((r) => (!allowed || allowed.has(r.name)) && (!state.region || r.name === state.region))
+          .map((r) => ({ name: r.name, master: r.master || 0, potential: (r.remaining || 0) + (r.matched || 0), canvassed: r.canvassed || 0, interested: r.interested || 0, installed: r.installed || 0, remaining: r.remaining || 0, has_children: true }));
+        if (!allowed && !state.region && summary.totals) {
+          const sum = rows.reduce((acc, r) => ({
+            master: acc.master + r.master, potential: acc.potential + r.potential, canvassed: acc.canvassed + r.canvassed,
+            interested: acc.interested + r.interested, installed: acc.installed + r.installed, remaining: acc.remaining + r.remaining
+          }), { master: 0, potential: 0, canvassed: 0, interested: 0, installed: 0, remaining: 0 });
+          const tPot = (summary.totals.remaining || 0) + (summary.totals.matched || 0);
+          const extra = {
+            name: "Konflik sumber",
+            master: Math.max(0, (summary.totals.master || 0) - sum.master),
+            potential: Math.max(0, tPot - sum.potential),
+            canvassed: Math.max(0, (summary.totals.canvassed || 0) - sum.canvassed),
+            interested: Math.max(0, (summary.totals.interested || 0) - sum.interested),
+            installed: Math.max(0, (summary.totals.installed || 0) - sum.installed),
+            remaining: Math.max(0, (summary.totals.remaining || 0) - sum.remaining),
+            has_children: true
+          };
+          if (extra.master || extra.canvassed || extra.remaining) rows.push(extra);
+        }
+        rows.sort((a, b) => (b.remaining - a.remaining) || a.name.localeCompare(b.name));
+        const total = rows.reduce((acc, r) => ({
+          master: acc.master + r.master, potential: acc.potential + r.potential, canvassed: acc.canvassed + r.canvassed,
+          interested: acc.interested + r.interested, installed: acc.installed + r.installed, remaining: acc.remaining + r.remaining
+        }), { master: 0, potential: 0, canvassed: 0, interested: 0, installed: 0, remaining: 0 });
+        data = { rows, total };
+      } else {
+        const effRegion = state.region || (state.path[0] && state.path[0] !== "Konflik sumber" ? state.path[0] : "");
+        data = await window.RPDLive.rpc("get_potential_drilldown", { p_region: effRegion, p_period: state.period, p_week: state.week, p_path: state.path });
+      }
+      if (seq !== liveReqSeq || !state.liveProfile) return;
       const children = data.rows || [];
       const node = data.total || empty();
       const breadcrumbs = '<div class="crumbs"><button data-path="-1">Seluruh wilayah</button>' + state.path.map((name, i) => '<span>›</span><button data-path="' + i + '">' + esc(name) + "</button>").join("") + "</div>";
@@ -347,12 +380,13 @@ async function renderLiveView() {
       const table = '<div class="table-wrap" tabindex="0"><table class="field-table"><thead><tr><th>' + ["Regional", "Area bisnis", "Kelurahan", "RW", "RT"][state.path.length] + "</th>" + columns.map((c) => '<th class="num">' + c + "</th>").join("") + "</tr></thead><tbody>" + children.map((row) => '<tr><td>' + (row.has_children ? '<button class="table-link" data-drill="' + esc(row.name) + '">' + esc(row.name) + " ›</button>" : esc(row.name)) + "</td>" + keys.map((key) => key === "remaining" && row[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify([...state.path, row.name])) + '">' + fmt(row[key]) + '</button></td>' : n(row[key])).join("") + "</tr>").join("") + "</tbody><tfoot><tr><td>Total cakupan</td>" + keys.map((key) => key === "remaining" && node[key] ? '<td class="num"><button class="table-link remaining-count" data-remaining-open="' + esc(JSON.stringify(state.path)) + '">' + fmt(node[key]) + '</button></td>' : n(node[key])).join("") + "</tr></tfoot></table></div>";
       $("#content").innerHTML = panel("Potensi sampai tingkat RT", "Live Supabase · Regional → Area Bisnis → Kelurahan → RW → RT.", breadcrumbs + (children.length ? table : '<p class="empty">Tidak ada rincian lebih lanjut.</p>')) + panel("Rekonsiliasi master", "Pencocokan menggunakan PAM ID unik dengan nol di depan dinormalisasi.", '<div class="stats-line"><span>PAM ID master <strong>' + fmt(summary.audit.masterUnique) + '</strong></span><span>Berminat di master <strong>' + fmt(summary.audit.interestInMaster) + '</strong></span><span>Berminat di luar master <strong>' + fmt(summary.audit.interestOutsideMaster) + '</strong></span></div>');
     } else if (state.view === "locations") {
-      let data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+      const effLocRegion = state.region || (state.remainingPath[0] && state.remainingPath[0] !== "Konflik sumber" ? state.remainingPath[0] : "");
+      let data = await window.RPDLive.rpc("get_remaining_locations", { p_region: effLocRegion, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
       if (seq !== liveReqSeq || !state.liveProfile) return;
       const pages = Math.max(1, Math.ceil((data.totalFiltered || 0) / 50));
       if (state.remainingPage >= pages) {
         state.remainingPage = pages - 1;
-        data = await window.RPDLive.rpc("get_remaining_locations", { p_region: state.region, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
+        data = await window.RPDLive.rpc("get_remaining_locations", { p_region: effLocRegion, p_path: state.remainingPath, p_query: state.remainingQuery, p_page: state.remainingPage, p_page_size: 50 });
         if (seq !== liveReqSeq || !state.liveProfile) return;
       }
       const shown = data.rows || [];
