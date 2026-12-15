@@ -128,7 +128,8 @@ def main() -> None:
 
         if is_nb_potensi:
             potensi_count += 1
-        final_flag = "POTENSI" if is_nb_potensi else (flag_potensi or "NON POTENSI")
+        non_pot_flag = flag_potensi if norm_upper(flag_potensi) != "POTENSI" else ""
+        final_flag = "POTENSI" if is_nb_potensi else (non_pot_flag or "NON POTENSI")
 
         minat_raw = norm_space(row.get("W"))
         minat = "Berminat" if is_berkas_berminat else minat_raw
