@@ -74,7 +74,7 @@ begin
     is_baseline_potential = c.c_base,
     is_interested = c.c_int,
     is_remaining = (not m.is_conflict and c.c_base and not c.c_int and c.c_layer <> 'BERMINAT'),
-    is_excluded = (not m.is_conflict and not c.c_base)
+    is_excluded = false
   from calc c
   where m.pam_id = c.pam_id
     and (
@@ -82,7 +82,7 @@ begin
       or m.is_baseline_potential is distinct from c.c_base
       or m.is_interested is distinct from c.c_int
       or m.is_remaining is distinct from (not m.is_conflict and c.c_base and not c.c_int and c.c_layer <> 'BERMINAT')
-      or m.is_excluded is distinct from (not m.is_conflict and not c.c_base)
+      or m.is_excluded is distinct from false
     );
 
   select min(survey_date), max(survey_date)
