@@ -53,43 +53,90 @@ def row_hash(rec: Dict[str, Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
 
+def _find_col(header: Dict[str, str], candidates: List[str], fallback: str) -> str:
+    norm_map = {col: norm_upper(val) for col, val in header.items()}
+    for cand in candidates:
+        c_up = cand.upper()
+        for col, h in norm_map.items():
+            if h == c_up:
+                return col
+    for cand in candidates:
+        c_up = cand.upper()
+        for col, h in norm_map.items():
+            if c_up in h:
+                return col
+    return fallback
+
+
+def _norm_phone(val: Any) -> str:
+    raw = norm_space(val)
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    return raw if len(digits) >= 7 else ""
+
+
 def parse_detail_sheet(xlsx_path: Path) -> Dict[str, Dict[str, Any]]:
     """Stream ONLY sheet 'Detail', keeping the latest record per unique normalized PAM ID."""
     latest_by_id: Dict[str, Dict[str, Any]] = {}
     raw_count = 0
+    cols: Dict[str, str] = {}
 
     for rnum, row in iter_sheet_rows(str(xlsx_path), "Detail"):
         if rnum == 1:
+            cols = {
+                "date": _find_col(row, ["1. TANGGAL SURVEY", "TANGGAL SURVEY"], "A"),
+                "regional": _find_col(row, ["2. REGIONAL", "REGIONAL"], "D"),
+                "area": _find_col(row, ["3. AREA BISNIS", "AREA BISNIS"], "E"),
+                "surveyor": _find_col(row, ["4. NAMA SURVEYOR", "NAMA SURVEYOR"], "F"),
+                "pam": _find_col(row, ["5. PAM ID", "PAM ID", "NOREK"], "G"),
+                "kelurahan": _find_col(row, ["KELURAHAN"], "I"),
+                "minat": _find_col(row, ["BAGAIMANA MINAT EX PD", "MINAT"], "Q"),
+                "berkas_berminat": _find_col(row, ["BERKAS BERMINAT"], ""),
+                "phone": _find_col(row, ["16. NO TELP PELANGGAN", "NO TELP", "TELEPON"], ""),
+                "konfirmasi": _find_col(row, ["KONFIRMASI PEMASANGAN"], "AI"),
+                "hasil": _find_col(row, ["HASIL CANVASING"], "AO"),
+                "status_berkas": _find_col(row, ["STATUS BERKAS"], "AQ"),
+                "kendala": _find_col(row, ["FLAG KENDALA"], "AR"),
+                "alasan": _find_col(row, ["KETERANGAN ALASAN TIDAK LENGKAP", "ALASAN TIDAK LENGKAP"], "AS"),
+                "illegal": _find_col(row, ["FLAG ILLEGAL"], "AK"),
+                "catatan": _find_col(row, ["20. KETERANGAN LAPANGAN", "KETERANGAN LAPANGAN", "CATATAN LAPANGAN"], "X"),
+                "tgl_fa": _find_col(row, ["TANGGAL ASSIGN FA"], "AU"),
+                "tgl_pasang": _find_col(row, ["TANGGAL METER TERPASANG", "TANGGAL TERPASANG"], "AW"),
+                "flag_potensi": _find_col(row, ["FLAG POTENSI"], "AY"),
+            }
             continue
-        pid = norm_pam_id(row.get("G"))
+        pid = norm_pam_id(row.get(cols["pam"]))
         if not pid:
             continue
         raw_count += 1
-        survey_date = excel_date_to_iso(row.get("A"))
-        minat = norm_space(row.get("Q"))
-        konfirmasi = norm_space(row.get("AI"))
+        survey_date = excel_date_to_iso(row.get(cols["date"]))
+        minat = norm_space(row.get(cols["minat"]))
+        if cols["berkas_berminat"] and norm_space(row.get(cols["berkas_berminat"])) == "1":
+            minat = "Berminat"
+        konfirmasi = norm_space(row.get(cols["konfirmasi"]))
         tahap = norm_tahap(konfirmasi, minat)
-        surveyor = norm_space(row.get("F"))
+        surveyor = norm_space(row.get(cols["surveyor"]))
+        phone = _norm_phone(row.get(cols["phone"])) if cols["phone"] else ""
 
         rec: Dict[str, Any] = {
             "pam_id": pid,
             "survey_date": survey_date,
-            "regional": norm_region(row.get("D")),
-            "area_bisnis": norm_space(row.get("E")),
-            "kelurahan": norm_space(row.get("I")),
+            "regional": norm_region(row.get(cols["regional"])),
+            "area_bisnis": norm_space(row.get(cols["area"])),
+            "kelurahan": norm_space(row.get(cols["kelurahan"])),
             "surveyor": surveyor,
             "surveyor_norm": norm_upper(surveyor),
             "minat": minat,
             "tahap": tahap,
-            "hasil_canvasing": norm_space(row.get("AO")),
-            "status_berkas": norm_space(row.get("AQ")),
-            "flag_kendala": norm_space(row.get("AR")),
-            "alasan_tidak_lengkap": norm_space(row.get("AS")),
-            "flag_illegal": norm_space(row.get("AK")),
-            "catatan_lapangan": norm_space(row.get("X")),
-            "tgl_assign_fa": excel_date_to_iso(row.get("AU")),
-            "tgl_terpasang": excel_date_to_iso(row.get("AW")),
-            "flag_potensi": norm_space(row.get("AY")),
+            "hasil_canvasing": norm_space(row.get(cols["hasil"])),
+            "status_berkas": norm_space(row.get(cols["status_berkas"])),
+            "flag_kendala": norm_space(row.get(cols["kendala"])),
+            "alasan_tidak_lengkap": norm_space(row.get(cols["alasan"])),
+            "flag_illegal": norm_space(row.get(cols["illegal"])),
+            "catatan_lapangan": norm_space(row.get(cols["catatan"])),
+            "tgl_assign_fa": excel_date_to_iso(row.get(cols["tgl_fa"])),
+            "tgl_terpasang": excel_date_to_iso(row.get(cols["tgl_pasang"])),
+            "flag_potensi": norm_space(row.get(cols["flag_potensi"])),
+            "phone": phone,
             "source_row": rnum,
         }
 
