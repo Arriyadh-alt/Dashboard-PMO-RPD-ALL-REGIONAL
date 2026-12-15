@@ -10,17 +10,18 @@ alter table public.master_potensi
 alter table public.canvassing_detail
   add column if not exists phone text not null default '';
 
--- 2. Expose phone in master_layered view
+-- 2. Expose phone in master_layered view (append at end so CREATE OR REPLACE VIEW preserves column order)
 create or replace view public.master_layered
 with (security_invoker = true)
 as
 select
   pam_id, regional, area_bisnis, kelurahan, rw, rt,
-  tarif, supply_category, address, lat, lng, phone,
+  tarif, supply_category, address, lat, lng,
   ap_original, final_flag_arriyadh,
   tunggakan, denda_keterlambatan, total_tunggakan, denda_illegal,
   source_row, is_conflict, conflict_rows,
-  layer_result, is_baseline_potential, is_interested, is_remaining, is_excluded
+  layer_result, is_baseline_potential, is_interested, is_remaining, is_excluded,
+  phone
 from public.master_potensi;
 
 -- 3. Update refresh_public_summary() for Potensi Fix 126.951 -> Sisa = Baseline - Berminat
