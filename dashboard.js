@@ -313,10 +313,7 @@ function liveDetailCard(item) {
     let intl = digits;
     if (digits.startsWith("0")) intl = "62" + digits.slice(1);
     else if (digits.startsWith("8")) intl = "62" + digits;
-    const isMobile = intl.startsWith("628") && intl.length >= 10 && intl.length <= 15;
-    const telHref = "tel:+" + intl;
-    const waLink = isMobile ? ' · <a class="maps-link" href="https://wa.me/' + encodeURIComponent(intl) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">WhatsApp</a>' : "";
-    return '<a class="maps-link" href="' + telHref + '">' + esc(clean) + "</a>" + waLink;
+    return '<a class="maps-link" href="https://wa.me/' + encodeURIComponent(intl) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">' + esc(clean) + "</a>";
   };
   const phoneVal = (s && s.phone) || (m && m.phone) || "";
   const surveyPart = s ? '<div><h3>Hasil canvassing</h3><dl>' + row("Minat", s.minat) + row("Tahap", s.tahap) + row("Tanggal survei", s.survey_date) + row("Surveyor", s.surveyor) + row("Regional / area", s.regional + " / " + s.area_bisnis) + row("Kelurahan", s.kelurahan) + "<dt>No. Telepon</dt><dd>" + formatPhone(phoneVal) + "</dd>" + row("Tanggal Assign FA", s.tgl_assign_fa) + row("Tanggal terpasang", s.tgl_terpasang) + row("Status berkas", s.status_berkas) + row("Kendala", s.flag_kendala) + row("Alasan belum lengkap", s.alasan_tidak_lengkap) + row("Flag ilegal", s.flag_illegal) + row("Catatan lapangan", s.catatan_lapangan) + row("Baris sheet Detail", s.source_row) + "</dl></div>" : '<div><h3>Hasil canvassing</h3><p class="subtitle">PAM ID ini belum ditemukan pada sheet Detail.</p></div>';
